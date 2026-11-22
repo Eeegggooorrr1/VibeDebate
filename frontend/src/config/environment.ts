@@ -1,3 +1,8 @@
+function required(value: string | undefined, name: string): string {
+  if (!value?.trim()) throw new Error(`Не задан параметр ${name}.`);
+  return value.trim();
+}
+
 function httpUrl(value: string): string {
   const url = new URL(value);
   if (!["http:", "https:"].includes(url.protocol))
@@ -6,13 +11,18 @@ function httpUrl(value: string): string {
 }
 
 export const environment = {
-  apiBaseUrl: (import.meta.env.VITE_API_BASE_URL || "/api/v1").replace(
-    /\/$/,
-    "",
-  ),
+  apiBaseUrl: required(
+    import.meta.env.VITE_API_BASE_URL,
+    "VITE_API_BASE_URL",
+  ).replace(/\/$/, ""),
   keycloak: {
-    url: httpUrl(import.meta.env.VITE_KEYCLOAK_URL || "http://localhost:8180"),
-    realm: import.meta.env.VITE_KEYCLOAK_REALM || "vibedebate",
-    clientId: import.meta.env.VITE_KEYCLOAK_CLIENT_ID || "vibedebate-web",
+    url: httpUrl(
+      required(import.meta.env.VITE_KEYCLOAK_URL, "VITE_KEYCLOAK_URL"),
+    ),
+    realm: required(import.meta.env.VITE_KEYCLOAK_REALM, "VITE_KEYCLOAK_REALM"),
+    clientId: required(
+      import.meta.env.VITE_KEYCLOAK_CLIENT_ID,
+      "VITE_KEYCLOAK_CLIENT_ID",
+    ),
   },
 };

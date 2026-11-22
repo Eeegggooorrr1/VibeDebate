@@ -8,7 +8,8 @@ from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
 from vibedebate.core.config.cache import CacheSettings, create_cache_settings
-from vibedebate.infrastructure.redis_cache import RedisCacheRepository
+from vibedebate.repositories.redis_cache.repository import RedisCacheRepository
+from vibedebate.repositories.redis_cache.scripts import RedisCacheScripts
 from vibedebate.repositories.cache import CacheRepository, NullCacheRepository
 from vibedebate.repositories.cached import ReadCache
 
@@ -18,7 +19,13 @@ class InfrastructureProvider(Provider):
     read_cache = provide(ReadCache, scope=Scope.APP)
 
     @provide(scope=Scope.APP)
-    async def cache(self, settings: CacheSettings) -> AsyncIterator[CacheRepository]:
+    def cache_scripts(self) -> RedisCacheScripts:
+        return RedisCacheScripts.load()
+
+    @provide(scope=Scope.APP)
+    async def cache(
+        self, settings: CacheSettings, scripts: RedisCacheScripts
+    ) -> AsyncIterator[CacheRepository]:
         if not settings.cache_enabled:
             yield NullCacheRepository()
             return
@@ -30,7 +37,7 @@ class InfrastructureProvider(Provider):
             retry=Retry(NoBackoff(), 0),
         )
         try:
-            yield RedisCacheRepository(client, settings)
+            yield RedisCacheRepository(client, settings, scripts)
         finally:
             await client.aclose()
 

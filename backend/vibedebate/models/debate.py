@@ -18,6 +18,13 @@ from vibedebate.models.base import Base, Entity, Updated
 class Debate(Entity, Updated, Base):
     __tablename__ = "debates"
     __table_args__ = (
+        Index(
+            "ix_debates_active_user_created",
+            "user_id",
+            text("created_at DESC"),
+            "id",
+            postgresql_where=text("status <> 'archived'"),
+        ),
         UniqueConstraint("id", "user_id"),
         CheckConstraint("mode IN ('basic','advanced')", name="mode"),
         CheckConstraint("status IN ('active','completed','archived')", name="status"),
@@ -48,6 +55,13 @@ class Debate(Entity, Updated, Base):
 class DebateChat(Entity, Updated, Base):
     __tablename__ = "debate_chats"
     __table_args__ = (
+        Index(
+            "ix_debate_chats_active_debate_created",
+            "debate_id",
+            "created_at",
+            "id",
+            postgresql_where=text("status <> 'archived'"),
+        ),
         CheckConstraint("user_role IN ('attacker','defender')", name="user_role"),
         ForeignKeyConstraint(
             ["debate_id", "user_id"],

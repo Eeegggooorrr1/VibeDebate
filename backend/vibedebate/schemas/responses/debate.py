@@ -2,7 +2,7 @@ from datetime import datetime
 from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 from typing import Literal
-from vibedebate.ai.analysis import AnalysisDimension, AnalysisIssue
+from vibedebate.ai.analysis.dto import AnalysisDimension, AnalysisIssue
 
 
 class ORMResponse(BaseModel):

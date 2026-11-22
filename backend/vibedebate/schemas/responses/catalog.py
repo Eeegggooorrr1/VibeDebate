@@ -1,5 +1,5 @@
 from uuid import UUID
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class CategoryResponse(BaseModel):
@@ -30,3 +30,4 @@ class PersonaResponse(BaseModel):
     name: str
     description: str
     available_difficulties: list[int]
+    difficulty_labels: dict[int, str] = Field(default_factory=dict)

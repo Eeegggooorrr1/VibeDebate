@@ -1,31 +1,54 @@
-from vibedebate.services.debate.exercises import ExerciseService
-from collections.abc import AsyncIterator
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from vibedebate.ai.usage import LoggedAIProvider
-from vibedebate.ai.content_policy import ContentPolicyAIProvider
-from vibedebate.ai.analysis import MessageAnalyzer
-from vibedebate.ai.tasks import TemplateMessageAnalyzer
-from vibedebate.services.debate.analysis import AnalysisService
-from vibedebate.services.debate.progression import ChatProgressPolicy
-import httpx
 import asyncio
-from dishka import Provider, Scope, provide
-from vibedebate.core.config import create_ai_settings, AISettings
-from vibedebate.ai.contracts import AIProvider
-from vibedebate.ai.deepseek import DeepSeekProvider
-from vibedebate.ai.debate import DebateIntelligence, TemplateDebateIntelligence
-from vibedebate.services.debate.service import DebateService
+from collections.abc import AsyncIterator
+
+from dishka import Scope, provide
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from vibedebate.ai.analysis.evidence import (
+    AnalysisEvidencePolicy,
+    AnalysisEvidenceRenderer,
+)
+from vibedebate.ai.analysis.interfaces import MessageAnalyzer
+from vibedebate.ai.prompts.references import ReplyReferenceRenderer
+from vibedebate.ai.summary.builder import ChatContextBuilder
+from vibedebate.ai.summary.policy import ContextCompressionPolicy
+from vibedebate.ai.usage.context import AIUsageContext
+from vibedebate.repositories.analysis_evidence import AnalysisEvidenceRepository
+from vibedebate.repositories.cached import ReadCache
 from vibedebate.repositories.chat_reads import (
     ChatReadRepository,
     CachedChatReadRepository,
     PostgresChatReadRepository,
 )
-from vibedebate.repositories.cached import ReadCache
+from vibedebate.repositories.context_summary import ChatContextSummaryRepository
 from vibedebate.repositories.turn_context import TurnContextRepositoryFactory
+from vibedebate.services.debate.analysis import AnalysisService
+from vibedebate.services.debate.analysis_grounding import AnalysisGroundingService
+from vibedebate.services.debate.compression import ContextCompressionService
+from vibedebate.services.debate.exercises import ExerciseService
+from vibedebate.services.debate.progression import ChatProgressPolicy
+from vibedebate.services.debate.service import DebateService
+
+from .ai import AIProviderRegistry
 
 
-class DebateProvider(Provider):
+class DebateProvider(AIProviderRegistry):
+    evidence_policy = provide(AnalysisEvidencePolicy, scope=Scope.APP)
+    evidence_renderer = provide(AnalysisEvidenceRenderer, scope=Scope.APP)
+    evidence_repository = provide(AnalysisEvidenceRepository, scope=Scope.APP)
+    grounding = provide(AnalysisGroundingService, scope=Scope.APP)
+    summary_repository = provide(ChatContextSummaryRepository, scope=Scope.APP)
+    context_builder = provide(ChatContextBuilder, scope=Scope.APP)
+    compression_policy = provide(ContextCompressionPolicy, scope=Scope.APP)
+    compression = provide(ContextCompressionService, scope=Scope.APP)
     context_repositories = provide(TurnContextRepositoryFactory, scope=Scope.APP)
+
+    @provide(scope=Scope.APP)
+    def progression(self) -> ChatProgressPolicy:
+        return ChatProgressPolicy()
+
+    exercises = provide(ExerciseService, scope=Scope.REQUEST)
+    service = provide(DebateService, scope=Scope.REQUEST)
 
     @provide(scope=Scope.APP)
     def reads(
@@ -34,47 +57,27 @@ class DebateProvider(Provider):
         return CachedChatReadRepository(PostgresChatReadRepository(factory), cache)
 
     @provide(scope=Scope.APP)
-    def progression(self) -> ChatProgressPolicy:
-        return ChatProgressPolicy()
-
-    exercises = provide(ExerciseService, scope=Scope.REQUEST)
-    settings = provide(staticmethod(create_ai_settings), scope=Scope.APP)
-    intelligence = provide(
-        TemplateDebateIntelligence, provides=DebateIntelligence, scope=Scope.APP
-    )
-    service = provide(DebateService, scope=Scope.REQUEST)
-
-    @provide(scope=Scope.APP)
-    def ai(
-        self,
-        settings: AISettings,
-        client: httpx.AsyncClient,
-        factory: async_sessionmaker[AsyncSession],
-    ) -> AIProvider:
-        return LoggedAIProvider(
-            ContentPolicyAIProvider(DeepSeekProvider(settings, client)),
-            factory,
-            provider="deepseek",
-            model=settings.deepseek_model,
-        )
-
-    @provide(scope=Scope.APP)
-    def analyzer(
-        self,
-        provider: AIProvider,
-        settings: AISettings,
-    ) -> MessageAnalyzer:
-        return TemplateMessageAnalyzer(TemplateDebateIntelligence(provider, settings))
-
-    @provide(scope=Scope.APP)
     async def analyses(
         self,
         factory: async_sessionmaker[AsyncSession],
         analyzer: MessageAnalyzer,
         progression: ChatProgressPolicy,
         reads: ChatReadRepository,
+        usage: AIUsageContext,
+        references: ReplyReferenceRenderer,
+        compression: ContextCompressionService,
+        grounding: AnalysisGroundingService,
     ) -> AsyncIterator[AnalysisService]:
-        service = AnalysisService(factory, analyzer, progression, reads)
+        service = AnalysisService(
+            factory,
+            analyzer,
+            progression,
+            reads,
+            usage,
+            references,
+            compression,
+            grounding,
+        )
         service.recovery_task = asyncio.create_task(service.recover())
         yield service
         await service.close()

@@ -160,6 +160,21 @@ test("suggestion acceptance and analysis states on desktop and mobile", async ({
       status = "completed";
       return route.fulfill({ json: result });
     }
+    if (path.endsWith("/analyses")) {
+      const ids = new URL(route.request().url()).searchParams.getAll(
+        "message_ids",
+      );
+      return route.fulfill({
+        json: ids.map((message_id) => ({
+          ...result,
+          message_id,
+          status,
+          ...(status !== "completed"
+            ? { issues: [], overall_score: null }
+            : {}),
+        })),
+      });
+    }
     if (path.endsWith("/analysis"))
       return route.fulfill({
         json: {
@@ -244,7 +259,17 @@ test("suggestion acceptance and analysis states on desktop and mobile", async ({
       });
     }
     if (path.endsWith("/chats/c1/messages"))
-      return route.fulfill({ json: history });
+      return route.fulfill({
+        json: history.filter(
+          (m) =>
+            m.sequence_no >
+            Number(
+              new URL(route.request().url()).searchParams.get(
+                "after_sequence",
+              ) || 0,
+            ),
+        ),
+      });
     if (path.endsWith("/chats/c2/messages")) return route.fulfill({ json: [] });
     if (path.endsWith("/chats/c1")) return route.fulfill({ json: chat });
     if (path.endsWith("/chats/c2"))

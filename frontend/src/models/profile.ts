@@ -2,6 +2,7 @@ export type ExperienceLevel = "beginner" | "intermediate" | "advanced";
 export type Difficulty = 1 | 2 | 3 | null;
 export interface Profile {
   id: string;
+  roles?: string[];
   displayName: string;
   level: ExperienceLevel | null;
   interests: string[];

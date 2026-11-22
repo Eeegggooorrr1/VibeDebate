@@ -43,10 +43,12 @@ export interface Topic {
   default_positions: string[];
 }
 export interface Persona {
+  key?: string;
   id: string;
   name: string;
   description: string;
   available_difficulties: number[];
+  difficulty_labels?: Record<number, string>;
 }
 export interface Category {
   id: string;

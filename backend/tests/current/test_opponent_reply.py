@@ -1,4 +1,6 @@
-from vibedebate.ai.opponent_reply import OpponentReplyFilter, victory_marker
+from tests_helpers import victory_marker
+
+from vibedebate.ai.opponent.stream import OpponentReplyFilter
 from vibedebate.services.debate.progression import ChatProgressPolicy, ProgressState
 
 

@@ -9,6 +9,8 @@ from sqlalchemy import (
     DateTime,
     String,
     Text,
+    Index,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -18,6 +20,11 @@ from vibedebate.models.base import Base, Entity
 class MessageAnalysis(Entity, Base):
     __tablename__ = "message_analyses"
     __table_args__ = (
+        Index(
+            "ix_message_analyses_running_started_at",
+            "started_at",
+            postgresql_where=text("analysis_status = 'running'"),
+        ),
         CheckConstraint("overall_score BETWEEN 0 AND 100", name="score"),
         CheckConstraint("confidence BETWEEN 0 AND 1", name="confidence"),
         CheckConstraint(

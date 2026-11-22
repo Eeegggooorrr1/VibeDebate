@@ -11,6 +11,7 @@ from vibedebate.handlers.user import router as user_router
 from vibedebate.handlers.catalog import router as catalog_router
 from vibedebate.handlers.health import router as health_router
 from vibedebate.handlers.debate import router as debate_router
+from vibedebate.handlers.admin import router as admin_router
 
 
 def create_app(
@@ -36,6 +37,7 @@ def create_app(
     app.include_router(user_router)
     app.include_router(catalog_router)
     app.include_router(debate_router)
+    app.include_router(admin_router)
     app.add_exception_handler(AppError, app_error_handler)
     setup_dishka(container, app)
 

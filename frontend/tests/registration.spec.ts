@@ -179,7 +179,12 @@ for (const realApi of [false, true])
       await page.getByLabel("Электронная почта", { exact: true }).fill(email);
       await page.getByLabel("Пароль", { exact: true }).fill(password);
       await page.getByRole("button", { name: "Войти", exact: true }).click();
+      await expect(page).toHaveURL(/\/debates$/);
+      await page.getByRole("link", { name: "Профиль", exact: true }).click();
       await expect(page).toHaveURL(/\/profile$/);
+      await expect(
+        page.getByText("Александр П.", { exact: true }),
+      ).toBeVisible();
       expect(errors).toEqual([]);
     } finally {
       const token = await request.post(

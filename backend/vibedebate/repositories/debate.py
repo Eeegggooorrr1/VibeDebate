@@ -332,7 +332,7 @@ class DebateRepository:
         return row
 
     async def completed_history(
-        self, chat_id: UUID, through_sequence: int
+        self, chat_id: UUID, through_sequence: int, after_sequence: int = 0
     ) -> list[ChatMessage]:
         return list(
             await self.session.scalars(
@@ -340,9 +340,26 @@ class DebateRepository:
                 .where(
                     ChatMessage.chat_id == chat_id,
                     ChatMessage.sequence_no <= through_sequence,
+                    ChatMessage.sequence_no > after_sequence,
                     ChatMessage.generation_status == "completed",
                 )
                 .order_by(ChatMessage.sequence_no)
+            )
+        )
+
+    async def has_completed_assistant(
+        self, chat_id: UUID, through_sequence: int
+    ) -> bool:
+        return bool(
+            await self.session.scalar(
+                select(
+                    exists().where(
+                        ChatMessage.chat_id == chat_id,
+                        ChatMessage.sequence_no <= through_sequence,
+                        ChatMessage.role == "assistant",
+                        ChatMessage.generation_status == "completed",
+                    )
+                )
             )
         )
 

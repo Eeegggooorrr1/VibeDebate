@@ -1,4 +1,11 @@
 <script setup lang="ts">
+import DifficultySlider from "../components/debates/DifficultySlider.vue";
+import PersonaPicker from "../components/debates/PersonaPicker.vue";
+import {
+  defaultPersonaId,
+  difficultyLabel,
+  personaImage,
+} from "../features/debates/personas";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import GlassPanel from "../components/ui/GlassPanel.vue";
@@ -51,6 +58,9 @@ const category = ref(""),
 const selected = computed(() =>
   topics.value.find((t) => t.id === topicId.value),
 );
+const selectedPersona = computed(() =>
+  personas.value.find((p) => p.id === persona.value),
+);
 const levels = computed(
   () =>
     personas.value.find((p) => p.id === persona.value)
@@ -86,7 +96,7 @@ async function load() {
       request<Category[]>("/topics/categories"),
       request<Persona[]>("/topics/opponents"),
     ]);
-    persona.value = personas.value[0]?.id || "";
+    persona.value = defaultPersonaId(personas.value);
     await loadTopics();
   } catch (e) {
     error.value = failure(e);
@@ -270,37 +280,21 @@ async function create() {
                   /></label
               ></template>
               <template v-else-if="step === 3"
-                ><div class="wizard-choices">
-                  <button
-                    v-for="p in personas"
-                    :key="p.id"
-                    type="button"
-                    class="layer-choice"
-                    :aria-pressed="persona === p.id"
-                    @click="persona = p.id"
-                  >
-                    <strong>{{ p.name }}</strong
-                    ><span>{{ p.description }}</span>
-                  </button>
-                  <p v-if="!personas.length" class="muted">
-                    Будет выбран оппонент по умолчанию.
-                  </p>
-                </div></template
-              >
-              <template v-else-if="step === 4"
-                ><div class="wizard-choices">
-                  <button
-                    v-for="n in levels"
-                    :key="n"
-                    type="button"
-                    class="layer-choice"
-                    :aria-pressed="difficulty === n"
-                    @click="difficulty = n"
-                  >
-                    {{ ["Начальная", "Средняя", "Высокая"][n - 1] }}
-                  </button>
-                </div></template
-              >
+                ><PersonaPicker v-model="persona" :personas="personas" />
+              </template>
+              <template v-else-if="step === 4">
+                <p v-if="selectedPersona" class="persona-selection-preview">
+                  <img :src="personaImage(selectedPersona)" alt="" />{{
+                    selectedPersona.name
+                  }}
+                </p>
+                <DifficultySlider
+                  v-model="difficulty"
+                  :levels="levels"
+                  :persona="selectedPersona"
+                  :disabled="busy"
+                />
+              </template>
               <template v-else
                 ><GlassPanel inset class="wizard-context"
                   ><h3>{{ custom ? customTopic : selected?.title }}</h3>
@@ -318,7 +312,7 @@ async function create() {
                     </dd>
                     <dt>Сложность</dt>
                     <dd>
-                      {{ ["Начальная", "Средняя", "Высокая"][difficulty - 1] }}
+                      {{ difficultyLabel(selectedPersona, difficulty) }}
                     </dd>
                   </dl></LiquidDisclosure
                 ></template

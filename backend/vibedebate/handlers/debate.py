@@ -17,8 +17,11 @@ from vibedebate.schemas.responses.debate import (
     MessageResponse,
 )
 from vibedebate.services.debate.service import DebateService
-from vibedebate.ai.debate import ChatSuggestion
+from vibedebate.ai.debates.dto import ChatSuggestion
 from vibedebate.schemas.responses.debate import MessageAnalysisResponse
+
+from vibedebate.ai.exercises.dto import Exercise, ExerciseRequest, CheckRequest, Feedback
+from vibedebate.services.debate.exercises import ExerciseService
 
 router = APIRouter(prefix="/api/v1", route_class=DishkaRoute, tags=["debates"])
 Limit = Annotated[int, Query(ge=1, le=100)]
@@ -157,10 +160,6 @@ async def retry_analysis(
     service: FromDishka[DebateService],
 ):
     return await service.analysis(user, message_id, retry=True)
-
-
-from vibedebate.ai.exercises import Exercise, ExerciseRequest, CheckRequest, Feedback
-from vibedebate.services.debate.exercises import ExerciseService
 
 
 @router.post("/messages/{message_id}/exercises", response_model=Exercise)

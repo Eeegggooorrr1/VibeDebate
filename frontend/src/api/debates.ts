@@ -1,7 +1,32 @@
 import { request, ApiError } from "./http";
 import { accessToken, endSession } from "../auth/session";
 import { environment } from "../config/environment";
-import type { Message } from "./debate-contracts";
+import type { Message, MessageAnalysis } from "./debate-contracts";
+
+export async function fetchAnalyses(chatId: string, messageIds: string[]) {
+  const results: MessageAnalysis[] = [];
+  const unique = [...new Set(messageIds)];
+  for (let offset = 0; offset < unique.length; offset += 100) {
+    const params = new URLSearchParams();
+    for (const id of unique.slice(offset, offset + 100))
+      params.append("message_ids", id);
+    results.push(
+      ...(await request<MessageAnalysis[]>(
+        `/chats/${chatId}/analyses?${params}`,
+      )),
+    );
+  }
+  return results;
+}
+
+export function historyCursor(messages: Message[]) {
+  const pending = messages.filter((m) =>
+    ["pending", "generating"].includes(m.generation_status),
+  );
+  return pending.length
+    ? Math.min(...pending.map((m) => m.sequence_no)) - 1
+    : Math.max(0, ...messages.map((m) => m.sequence_no));
+}
 export async function allPages<T>(
   path: string,
   signal?: AbortSignal,
@@ -27,6 +52,8 @@ export const failure = (e: unknown) => {
             "Выберите завершённое сообщение оппонента в этом чате.",
           chat_busy: "Оппонент ещё отвечает. Дождитесь завершения ответа.",
           ai_not_configured: "Сервис ИИ пока не настроен.",
+          ai_content_blocked:
+            "Эта тема или запрос недоступны по правилам сервиса.",
           context_limit_exceeded:
             "Контекст чата заполнен. Создайте новую подтему.",
           ai_timeout: "Оппонент не ответил вовремя. Попробуйте позже.",

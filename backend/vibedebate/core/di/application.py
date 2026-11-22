@@ -15,9 +15,23 @@ from vibedebate.repositories.catalog_reads import (
 )
 from vibedebate.repositories.cached import ReadCache
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from vibedebate.core.config.admin import AdminAnalyticsSettings
+from vibedebate.repositories.admin_activity import AdminActivityRepository
+from vibedebate.repositories.admin_usage import AdminUsageRepository
+from vibedebate.repositories.admin_users import AdminUserRepository
+from vibedebate.services.admin_analytics import AdminAnalyticsService
 
 
 class ApplicationProvider(Provider):
+    @provide(scope=Scope.APP)
+    def admin_analytics_settings(self) -> AdminAnalyticsSettings:
+        return AdminAnalyticsSettings()
+
+    admin_activity = provide(AdminActivityRepository, scope=Scope.REQUEST)
+    admin_usage = provide(AdminUsageRepository, scope=Scope.REQUEST)
+    admin_users = provide(AdminUserRepository, scope=Scope.REQUEST)
+    admin_analytics = provide(AdminAnalyticsService, scope=Scope.REQUEST)
+
     @provide(scope=Scope.APP)
     def catalog_reads(
         self, factory: async_sessionmaker[AsyncSession], cache: ReadCache

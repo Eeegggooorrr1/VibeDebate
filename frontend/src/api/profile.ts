@@ -9,6 +9,7 @@ import type { Category, Profile, ProfileDraft } from "../models/profile";
 export function mapProfile(dto: UserResponse): Profile {
   return {
     id: dto.id,
+    roles: dto.roles ?? [],
     displayName: dto.display_name ?? "",
     level: dto.level,
     interests: dto.interests,

@@ -1,6 +1,5 @@
 import { computed, onBeforeUnmount, ref, watch, type Ref } from "vue";
-import { request } from "../../api/http";
-import { post, failure } from "../../api/debates";
+import { post, failure, fetchAnalyses } from "../../api/debates";
 import type { Message, MessageAnalysis } from "../../api/debate-contracts";
 
 export function useAnalysis(
@@ -28,15 +27,15 @@ export function useAnalysis(
         m.role === "user" &&
         !["completed", "failed"].includes(results.value[m.id]?.status || ""),
     );
+    const id = chatId();
+    if (!id || !targets.length) return;
     try {
-      // Bound concurrency and keep old chat responses from updating the current view.
-      for (const message of targets) {
-        const result = await request<MessageAnalysis>(
-          `/messages/${message.id}/analysis`,
-        );
-        if (run !== generation || disposed) return;
-        results.value[message.id] = result;
-      }
+      const batch = await fetchAnalyses(
+        id,
+        targets.map((m) => m.id),
+      );
+      if (run !== generation || disposed) return;
+      for (const result of batch) results.value[result.message_id] = result;
       if (targets.some((m) => results.value[m.id]?.status === "completed"))
         onCompleted?.();
       error.value = "";

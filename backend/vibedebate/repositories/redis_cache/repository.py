@@ -7,30 +7,18 @@ from redis.exceptions import RedisError
 from vibedebate.core.config.cache import CacheSettings
 from vibedebate.repositories.cache import CacheRepository, CacheWrite
 
-logger = logging.getLogger(__name__)
+from .scripts import RedisCacheScripts
 
-# Initialization, comparison and publication are atomic across workers. Random
-# generations avoid reusing old keys even if Redis evicts a generation key.
-GENERATIONS = """
-local result = {}
-for i, key in ipairs(KEYS) do
-    redis.call('SET', key, ARGV[i], 'NX', 'EX', ARGV[#KEYS + 1])
-    result[i] = redis.call('GET', key)
-end
-return result
-"""
-PUBLISH = """
-for i = 1, #KEYS - 1 do
-    if redis.call('GET', KEYS[i]) ~= ARGV[i] then return 0 end
-end
-redis.call('SET', KEYS[#KEYS], ARGV[#KEYS], 'EX', ARGV[#KEYS + 1])
-return 1
-"""
+logger = logging.getLogger(__name__)
 
 
 class RedisCacheRepository(CacheRepository):
-    def __init__(self, client: Redis, settings: CacheSettings):
-        self.client, self.settings = client, settings
+    def __init__(
+        self, client: Redis, settings: CacheSettings, scripts: RedisCacheScripts
+    ):
+        self.client = client
+        self.settings = settings
+        self.scripts = scripts
         self.generation_ttl = (
             max(
                 settings.cache_catalog_ttl,
@@ -51,7 +39,7 @@ class RedisCacheRepository(CacheRepository):
 
         try:
             values = await self.client.eval(
-                GENERATIONS,
+                self.scripts.generations,
                 len(tags),
                 *[self._key(f"generation:{tag}") for tag in tags],
                 *[uuid4().hex for _ in tags],
@@ -87,7 +75,7 @@ class RedisCacheRepository(CacheRepository):
             async with self.client.pipeline(transaction=False) as pipe:
                 for entry in entries:
                     pipe.eval(
-                        PUBLISH,
+                        self.scripts.publish,
                         len(entry.tags) + 1,
                         *[self._key(f"generation:{tag}") for tag in entry.tags],
                         self._key(entry.key),
@@ -113,6 +101,4 @@ class RedisCacheRepository(CacheRepository):
                     )
                 await pipe.execute()
         except (RedisError, OSError):
-            # The database commit remains successful. TTL bounds stale views;
-            # authorization and every command still use PostgreSQL.
             logger.warning("Cache invalidation unavailable; TTL will expire views")

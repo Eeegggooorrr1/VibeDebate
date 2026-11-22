@@ -1,44 +1,47 @@
-from vibedebate.ai.exceptions import AIError
+from vibedebate.ai.generation.budget import ContextBudgetPolicy
 import asyncio
 import json
 import time
 from uuid import uuid4, UUID
-import httpx
-import pytest
+
 from dishka import Provider, Scope, provide, make_async_container
 from dishka.integrations.fastapi import FastapiProvider
+import httpx
+import pytest
 from sqlalchemy import select, delete, func
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
-from vibedebate.core.config import (
-    DatabaseSettings,
-    SeedSettings,
-    AISettings,
-    UserSettings,
-)
+from test_user import SETTINGS, PUBLIC, token, migrate_test_database
+from tests_helpers import WEIGHTS
+
+from vibedebate.ai.config import AISettings
+from vibedebate.ai.providers.dto import AIResult, AIChunk, AIUsage
+from vibedebate.ai.providers.exceptions import AIError
+from vibedebate.ai.providers.interfaces import AIProvider
+from vibedebate.ai.usage.config import UsageSettings
+from vibedebate.ai.usage.context import AIUsageContext
+from vibedebate.ai.usage.interfaces import AIUsageRepository
+from vibedebate.ai.usage.provider import LoggedAIProvider
+from vibedebate.cli.bootstrap.seed_service import SeedService
+from vibedebate.core.auth.roles import Role
+from vibedebate.core.config import DatabaseSettings, SeedSettings, UserSettings
+from vibedebate.core.db import transaction
 from vibedebate.core.di.container import (
     InfrastructureProvider,
     ApplicationProvider,
     AuthenticationProvider,
 )
 from vibedebate.core.di.debate import DebateProvider
-from vibedebate.core.db import transaction
 from vibedebate.main import create_app
 from vibedebate.models import User
-from vibedebate.models.debate import Debate, ChatMessage
-from vibedebate.cli.bootstrap.seed_service import SeedService
-from vibedebate.ai.contracts import AIProvider, AIResult, AIChunk, AIUsage
-from vibedebate.ai.usage import LoggedAIProvider
-from vibedebate.ai.tasks import WEIGHTS
 from vibedebate.models.analysis import LLMUsageEvent
-from vibedebate.services.debate.analysis import AnalysisService
-from vibedebate.services.user.tokens import TokenVerifier
-from vibedebate.services.user.keycloak import KeycloakUserClient
-from vibedebate.services.debate.service import DebateService
-from vibedebate.schemas.internal.user import CurrentUser
+from vibedebate.models.debate import Debate, DebateChat, ChatMessage
 from vibedebate.schemas.internal.debate import PreparedTurn
+from vibedebate.schemas.internal.user import CurrentUser
 from vibedebate.schemas.requests.debate import MessageCreate
-from vibedebate.core.auth.roles import Role
-from test_user import SETTINGS, PUBLIC, token, migrate_test_database
+from vibedebate.services.debate.analysis import AnalysisService
+from vibedebate.services.debate.service import DebateService
+from vibedebate.services.user.keycloak import KeycloakUserClient
+from vibedebate.services.user.tokens import TokenVerifier
 
 
 class FakeAI(AIProvider):
@@ -48,7 +51,7 @@ class FakeAI(AIProvider):
         self.contexts = []
         self.analysis_contexts = []
 
-    async def complete(self, messages, *, json_output=False):
+    async def complete(self, messages, *, json_output=False, options=None):
         context = json.loads(messages[-1].content)
         if "exercise" in context:
             return AIResult(
@@ -187,13 +190,22 @@ def test_advanced_debate_api_to_postgresql(migrate_test_database):
 
             @provide(scope=Scope.APP, override=True)
             def settings(self) -> AISettings:
-                return AISettings(_env_file=None)
+                return AISettings(
+                    deepseek_base_url="https://deepseek.test",
+                    deepseek_model="test-model",
+                    _env_file=None,
+                )
 
             @provide(scope=Scope.APP, override=True)
             def ai_provider(
-                self, factory: async_sessionmaker[AsyncSession]
+                self, repository: AIUsageRepository, context: AIUsageContext
             ) -> AIProvider:
-                return LoggedAIProvider(ai, factory, provider="fake", model="test")
+                return LoggedAIProvider(
+                    ai,
+                    repository,
+                    context,
+                    UsageSettings(provider="fake", model="test"),
+                )
 
         container = make_async_container(
             InfrastructureProvider(),
@@ -217,8 +229,14 @@ def test_advanced_debate_api_to_postgresql(migrate_test_database):
                 base_url="http://test",
             ) as client:
                 assert (await client.get("/api/v1/debates")).status_code == 401
-                topics = (await client.get("/api/v1/topics", headers=headers)).json()
-                assert len(topics) >= 11
+                topics = (
+                    await client.get("/api/v1/topics?limit=100", headers=headers)
+                ).json()
+                assert len({topic["id"] for topic in topics}) >= 81
+                categories = (
+                    await client.get("/api/v1/topics/categories", headers=headers)
+                ).json()
+                assert len(categories) >= 14
                 assert (
                     len(
                         (
@@ -227,13 +245,15 @@ def test_advanced_debate_api_to_postgresql(migrate_test_database):
                     )
                     == 2
                 )
-                category = topics[0]["category_id"]
+                category = next(c["id"] for c in categories if c["slug"] == "urbanism")
                 filtered = (
                     await client.get(
                         f"/api/v1/topics?category_id={category}", headers=headers
                     )
                 ).json()
+                assert len(filtered) >= 5
                 assert all(t["category_id"] == category for t in filtered)
+                assert all(len(t["default_positions"]) == 2 for t in filtered)
                 assert (
                     len(
                         (
@@ -242,9 +262,27 @@ def test_advanced_debate_api_to_postgresql(migrate_test_database):
                             )
                         ).json()
                     )
-                    == 3
+                    == 8
                 )
                 path = "/api/v1/debates/advanced"
+                roles = (
+                    await client.get("/api/v1/topics/opponents", headers=headers)
+                ).json()
+                simpleton = next(role for role in roles if role["key"] == "simpleton")
+                assert simpleton["available_difficulties"] == [1, 2]
+                assert simpleton["difficulty_labels"]["2"] == "Непробиваемый"
+                unavailable = await client.post(
+                    path,
+                    headers=headers,
+                    json={
+                        "topic_id": topics[0]["id"],
+                        "user_position": "test",
+                        "opponent_persona_id": simpleton["id"],
+                        "difficulty": 3,
+                    },
+                )
+                assert unavailable.status_code == 422
+                assert unavailable.json()["error"]["code"] == "opponent_unavailable"
                 invalid = await client.post(
                     path, headers=headers, json={"user_position": "test"}
                 )
@@ -411,6 +449,29 @@ def test_advanced_debate_api_to_postgresql(migrate_test_database):
                 result = analyzed.json()
                 assert result["status"] == "completed", result
                 assert result["overall_score"] == 50
+                batch_path = f'/api/v1/chats/{defense["id"]}/analyses'
+                batch_params = [("message_ids", history[-2]["id"])]
+                batch = await client.get(
+                    batch_path, headers=headers, params=batch_params
+                )
+                assert batch.status_code == 200, batch.text
+                assert batch.json() == [result]
+                assert (
+                    await client.get(batch_path, headers=stranger, params=batch_params)
+                ).status_code == 404
+                assert (
+                    await client.get(
+                        batch_path,
+                        headers=headers,
+                        params={"message_ids": str(uuid4())},
+                    )
+                ).status_code == 422
+                incremental = await client.get(
+                    history_path,
+                    headers=headers,
+                    params={"after_sequence": history[-2]["sequence_no"]},
+                )
+                assert [m["id"] for m in incremental.json()] == [history[-1]["id"]]
                 quoted = json.loads(
                     ai.analysis_contexts[0][1]["content"].splitlines()[-1]
                 )
@@ -743,8 +804,13 @@ def test_advanced_debate_api_to_postgresql(migrate_test_database):
                         current, UUID(defense["id"]), 100, 0
                     )
                     assert after_cancel[-1].generation_status == "failed"
-                    service.settings = AISettings(
-                        ai_max_context_chars=1000, _env_file=None
+                    service.context_budget = ContextBudgetPolicy(
+                        AISettings(
+                            deepseek_base_url="https://deepseek.test",
+                            deepseek_model="test-model",
+                            ai_max_context_chars=1000,
+                            _env_file=None,
+                        )
                     )
                     with pytest.raises(Exception) as error:
                         await service.prepare_turn(
@@ -764,7 +830,7 @@ def test_advanced_debate_api_to_postgresql(migrate_test_database):
                         == 0
                     )
                 # Analysis completion order must not change the chronological streak.
-                from vibedebate.ai.analysis import AnalysisResult
+                from vibedebate.ai.analysis.dto import AnalysisResult
                 from vibedebate.models.analysis import MessageAnalysis
                 from vibedebate.repositories.debate import DebateRepository
 
@@ -897,7 +963,7 @@ def test_advanced_debate_api_to_postgresql(migrate_test_database):
                     assert turn.user.reply_to_content == original_quote
                     async with factory() as session:
                         context_messages, *_ = await analysis_service._analysis_context(
-                            session, turn.user.id
+                            turn.user.id
                         )
                         assert (
                             json.loads(context_messages[1].content.splitlines()[-1])[
@@ -996,7 +1062,113 @@ def test_advanced_debate_api_to_postgresql(migrate_test_database):
                 state = (await client.get(broken_path, headers=headers)).json()
                 assert state["mastered_at"] is None
                 ai.stream = original_stream
+                from vibedebate.ai.summary.dto import ChatSummary, SummaryPoint
+                from vibedebate.repositories.context_summary import (
+                    ChatContextSummaryRepository,
+                )
+
+                summaries = await container.get(ChatContextSummaryRepository)
+                marker = "LOSSY_SENTINEL_FOR_OPPONENT_ONLY"
+                assert await summaries.save(
+                    UUID(progress_chat["id"]),
+                    ChatSummary(
+                        points=[
+                            SummaryPoint(
+                                kind="position",
+                                speaker="assistant",
+                                claim=marker,
+                                source_message_ids=[str(source_id)],
+                            )
+                        ],
+                        current_focus=marker,
+                    ),
+                    7,
+                    0,
+                )
+                compressed_response = await client.post(
+                    f"/api/v1/chats/{progress_chat['id']}/messages",
+                    headers=headers | {"Idempotency-Key": "grounded-context"},
+                    json={"content": "Current argument for grounding"},
+                )
+                assert compressed_response.status_code == 200
+                assert marker in ai.contexts[-1][0].content or any(
+                    marker in message.content for message in ai.contexts[-1]
+                )
+                for _ in range(100):
+                    if (
+                        ai.analysis_contexts
+                        and ai.analysis_contexts[-1][-1]["content"]
+                        == "Current argument for grounding"
+                    ):
+                        break
+                    await asyncio.sleep(0.02)
+                evaluated_context = ai.analysis_contexts[-1]
+                assert (
+                    evaluated_context[-1]["content"] == "Current argument for grounding"
+                )
+                assert all(
+                    marker not in message["content"] for message in evaluated_context
+                )
+                assert any(
+                    "<original_context_sources>" in message["content"]
+                    for message in evaluated_context
+                )
+
                 # Archive hides resources while preserving rows and enforcing ownership.
+                from unittest.mock import AsyncMock
+                from vibedebate.ai.debates.interfaces import DebateIntelligence
+                from vibedebate.ai.content_policy.exceptions import (
+                    AIContentBlockedError,
+                )
+
+                intelligence = await container.get(DebateIntelligence)
+                original_check = intelligence.check_content
+                intelligence.check_content = AsyncMock(
+                    side_effect=AIContentBlockedError()
+                )
+                async with factory() as session:
+                    counts = (
+                        await session.scalar(select(func.count()).select_from(Debate)),
+                        await session.scalar(
+                            select(func.count()).select_from(DebateChat)
+                        ),
+                    )
+                try:
+                    denied = await client.post(
+                        "/api/v1/debates/advanced",
+                        headers=headers,
+                        json={
+                            "topic_id": topics[0]["id"],
+                            "user_position": "Policy check",
+                        },
+                    )
+                    assert (
+                        denied.status_code == 422
+                        and denied.json()["error"]["code"] == "ai_content_blocked"
+                    )
+                    accepted = dict(
+                        title="Accepted", description="Description", seed_claim="Claim"
+                    )
+                    for body in (
+                        {"side": "attack"},
+                        {"side": "attack", "accepted_suggestion": accepted},
+                        {"side": "defense", "accepted_suggestion": accepted},
+                    ):
+                        denied = await client.post(
+                            debate_path + "/chats", headers=headers, json=body
+                        )
+                        assert denied.status_code == 422, denied.text
+                    async with factory() as session:
+                        assert counts == (
+                            await session.scalar(
+                                select(func.count()).select_from(Debate)
+                            ),
+                            await session.scalar(
+                                select(func.count()).select_from(DebateChat)
+                            ),
+                        )
+                finally:
+                    intelligence.check_content = original_check
                 path = f"/api/v1/chats/{defense['id']}"
                 assert (await client.delete(path, headers=stranger)).status_code == 404
                 assert (await client.delete(path, headers=headers)).status_code == 200

@@ -1,36 +1,38 @@
+from random import SystemRandom
+from typing import Any
+from uuid import UUID
+
+from vibedebate.ai.exercises.dto import (
+    CheckRequest,
+    Exercise,
+    ExerciseRequest,
+    Feedback,
+)
+from vibedebate.ai.exercises.policy import ExercisePolicy
+from vibedebate.ai.exercises.service import ExerciseGenerator
+from vibedebate.ai.usage.context import AIUsageContext
+from vibedebate.repositories.debate import DebateRepository
+from vibedebate.schemas.internal.user import CurrentUser
 from vibedebate.services.debate.exceptions import (
     ExerciseCheckedLocallyError,
     ExerciseIssueUnavailableError,
     ExerciseKindMismatchError,
 )
-from random import SystemRandom
-from typing import Any
-from uuid import UUID
-
-from vibedebate.ai.contracts import AIProvider
-from vibedebate.ai.debate import TemplateDebateIntelligence
-from vibedebate.ai.exercise_policy import exercise_kinds
-from vibedebate.ai.exercises import (
-    CheckRequest,
-    Exercise,
-    ExerciseRequest,
-    Feedback,
-    exercise_schema,
-)
-from vibedebate.ai.prompts import ENV
-from vibedebate.ai.usage import usage_scope
-from vibedebate.core.config import AISettings
-from vibedebate.repositories.debate import DebateRepository
-from vibedebate.schemas.internal.user import CurrentUser
 from vibedebate.services.debate.service import DebateService
 
 
 class ExerciseService:
     def __init__(
-        self, service: DebateService, provider: AIProvider, settings: AISettings
+        self,
+        service: DebateService,
+        generator: ExerciseGenerator,
+        policy: ExercisePolicy,
+        usage: AIUsageContext,
     ) -> None:
         self.service = service
-        self.intelligence = TemplateDebateIntelligence(provider, settings)
+        self.generator = generator
+        self.policy = policy
+        self.usage = usage
 
     async def context(
         self, current: CurrentUser, message_id: UUID, index: int
@@ -72,14 +74,10 @@ class ExerciseService:
     ) -> Exercise:
         context, scope = await self.context(current, message_id, request.issue_index)
 
-        kind = SystemRandom().choice(exercise_kinds(context["issue"]["type"]))
+        kind = SystemRandom().choice(self.policy.kinds(context["issue"]["type"]))
 
-        with usage_scope(**scope, operation_type="exercise_generate"):
-            result, _ = await self.intelligence._generate(
-                exercise_schema(kind),
-                ENV.get_template("tasks/exercise/generate.jinja").render(kind=kind),
-                context,
-            )
+        with self.usage.scope(**scope, operation_type="exercise_generate"):
+            result, _ = await self.generator.generate(kind, context)
 
         if kind not in ("quiz", "order"):
             result = Exercise(**result.model_dump(), items=[], solution=[])
@@ -107,10 +105,8 @@ class ExerciseService:
 
         context, scope = await self.context(current, message_id, request.issue_index)
 
-        with usage_scope(**scope, operation_type="exercise_feedback"):
-            result, _ = await self.intelligence._generate(
-                Feedback,
-                ENV.get_template("tasks/exercise/check.jinja").render(),
+        with self.usage.scope(**scope, operation_type="exercise_feedback"):
+            result, _ = await self.generator.feedback(
                 dict(context=context, **request.model_dump()),
             )
 

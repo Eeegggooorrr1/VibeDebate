@@ -1,6 +1,6 @@
 from typing import Annotated, Literal, Self
 from uuid import UUID
-from vibedebate.ai.debate import ChatSuggestion
+from vibedebate.ai.debates.dto import ChatSuggestion
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 

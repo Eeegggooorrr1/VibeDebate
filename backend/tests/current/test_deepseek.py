@@ -1,11 +1,13 @@
-from vibedebate.ai.exceptions import AIError
 import json
+
 import httpx
 import pytest
-from vibedebate.core.config import AISettings
-from vibedebate.ai.contracts import AIMessage
-from vibedebate.ai.deepseek import DeepSeekProvider
-from vibedebate.ai.debate import TemplateDebateIntelligence
+from tests_helpers import build_intelligence
+
+from vibedebate.ai.config import AISettings
+from vibedebate.ai.providers.deepseek.service import DeepSeekProvider
+from vibedebate.ai.providers.dto import AIMessage
+from vibedebate.ai.providers.exceptions import AIError
 
 MESSAGES = [AIMessage(role="user", content="test")]
 
@@ -34,7 +36,13 @@ async def test_deepseek_completion_and_stream_protocol():
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
         provider = DeepSeekProvider(
-            AISettings(deepseek_api_key="test-key", _env_file=None), client
+            AISettings(
+                deepseek_base_url="https://deepseek.test",
+                deepseek_model="test-model",
+                deepseek_api_key="test-key",
+                _env_file=None,
+            ),
+            client,
         )
         result = await provider.complete(MESSAGES, json_output=True)
         assert result.usage.input_tokens == 4
@@ -59,7 +67,13 @@ async def test_deepseek_rejects_incomplete_streams(payload):
         transport=httpx.MockTransport(lambda r: httpx.Response(200, text=payload))
     ) as client:
         provider = DeepSeekProvider(
-            AISettings(deepseek_api_key="test", _env_file=None), client
+            AISettings(
+                deepseek_base_url="https://deepseek.test",
+                deepseek_model="test-model",
+                deepseek_api_key="test",
+                _env_file=None,
+            ),
+            client,
         )
         with pytest.raises(AIError):
             [c async for c in provider.stream(MESSAGES)]
@@ -76,7 +90,13 @@ async def test_deepseek_outage_and_invalid_structured_result():
             transport=httpx.MockTransport(lambda r: httpx.Response(status, json=data))
         ) as client:
             provider = DeepSeekProvider(
-                AISettings(deepseek_api_key="test", _env_file=None), client
+                AISettings(
+                    deepseek_base_url="https://deepseek.test",
+                    deepseek_model="test-model",
+                    deepseek_api_key="test",
+                    _env_file=None,
+                ),
+                client,
             )
             with pytest.raises(AIError):
                 await provider.complete(MESSAGES)
@@ -90,8 +110,13 @@ async def test_deepseek_outage_and_invalid_structured_result():
             )
         )
     ) as client:
-        settings = AISettings(deepseek_api_key="test", _env_file=None)
+        settings = AISettings(
+            deepseek_base_url="https://deepseek.test",
+            deepseek_model="test-model",
+            deepseek_api_key="test",
+            _env_file=None,
+        )
         with pytest.raises(AIError, match="structured"):
-            await TemplateDebateIntelligence(
-                DeepSeekProvider(settings, client), settings
-            ).plan({})
+            await build_intelligence(DeepSeekProvider(settings, client), settings).plan(
+                {}
+            )

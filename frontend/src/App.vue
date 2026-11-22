@@ -10,6 +10,7 @@ import { useProfile } from "./features/profile/useProfile";
 const router = useRouter();
 
 const { authenticated } = useSession();
+const { profile } = useProfile();
 
 watch(authenticated, (value) => {
   if (!value) {
@@ -34,6 +35,9 @@ watch(authenticated, (value) => {
       >
         <RouterLink to="/debates">Дебаты</RouterLink
         ><RouterLink to="/profile">Профиль</RouterLink>
+        <RouterLink v-if="profile?.roles?.includes('admin')" to="/admin"
+          >Мониторинг</RouterLink
+        >
       </nav>
     </header>
 

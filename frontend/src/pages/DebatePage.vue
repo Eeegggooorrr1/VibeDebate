@@ -1,4 +1,10 @@
 <script setup lang="ts">
+import DifficultySlider from "../components/debates/DifficultySlider.vue";
+import {
+  defaultPersonaId,
+  difficultyLabel,
+  personaImage,
+} from "../features/debates/personas";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
@@ -27,6 +33,7 @@ import {
   failure,
   sendTurn,
   mergeMessage,
+  historyCursor,
 } from "../api/debates";
 import type { Debate, Chat, Message, Persona } from "../api/debate-contracts";
 const route = useRoute(),
@@ -51,6 +58,9 @@ const side = ref<"attack" | "defense">("attack"),
   persona = ref(""),
   difficulty = ref(1),
   log = ref<HTMLElement>();
+const selectedPersona = computed(() =>
+  personas.value.find((p) => p.id === persona.value),
+);
 const levels = computed(
   () =>
     personas.value.find((p) => p.id === persona.value)
@@ -194,7 +204,7 @@ async function load() {
     if (current !== version) return;
     debate.value = d;
     personas.value = p;
-    persona.value = p[0]?.id || "";
+    persona.value = defaultPersonaId(p);
     if (route.params.chatId) await selectChat(String(route.params.chatId));
   } catch (e) {
     if (current === version) error.value = failure(e);
@@ -260,9 +270,14 @@ async function refresh() {
   const id = chat.value.id,
     current = version;
   try {
-    const m = await allPages<Message>(`/chats/${id}/messages`);
+    const cursor = historyCursor(messages.value);
+    const m = await allPages<Message>(
+      `/chats/${id}/messages?after_sequence=${cursor}`,
+    );
     if (current !== version) return;
-    messages.value = m;
+    const merged = [...messages.value];
+    for (const item of m) mergeMessage(merged, item);
+    messages.value = merged;
     if (
       pending?.chat === id &&
       m.some((item) => item.client_request_id === pending?.key)
@@ -349,7 +364,8 @@ async function send() {
   sending.value = true;
   chatError.value = "";
   let responseId = "",
-    ended = false;
+    ended = false,
+    historyConfirmed = false;
   try {
     await sendTurn(
       id,
@@ -377,11 +393,16 @@ async function send() {
         if (event === "message_completed" || event === "message_status") {
           mergeMessage(messages.value, data);
           ended = true;
+          historyConfirmed = ["completed", "failed"].includes(
+            data.generation_status,
+          );
         }
         if (event === "error") {
           ended = true;
           chatError.value =
-            "Ответ не завершён. Частичный текст сохранён. Можно отправить новый аргумент.";
+            data.code === "ai_content_blocked"
+              ? "Ответ ограничен правилами сервиса. Выберите другую тему или формулировку."
+              : "Ответ не завершён. Частичный текст сохранён. Можно отправить новый аргумент.";
         }
         scroll();
       },
@@ -400,7 +421,7 @@ async function send() {
   } finally {
     if (current === version) {
       sending.value = false;
-      await refresh();
+      if (!historyConfirmed) await refresh();
       try {
         const c = await request<Chat>(`/chats/${id}`);
         if (current === version) {
@@ -518,13 +539,18 @@ watch(
                   {{ p.name }}
                 </option>
               </select></label
-            ><label
-              >Сложность<select v-model="difficulty" class="text-input">
-                <option v-for="n in levels" :key="n" :value="n">
-                  {{ n }}
-                </option>
-              </select></label
             >
+            <p v-if="selectedPersona" class="persona-selection-preview">
+              <img :src="personaImage(selectedPersona)" alt="" />{{
+                selectedPersona.description
+              }}
+            </p>
+            <DifficultySlider
+              v-model="difficulty"
+              :levels="levels"
+              :persona="selectedPersona"
+              :disabled="creating || suggesting"
+            />
           </fieldset>
           <p v-if="suggesting" role="status" class="muted">
             Подбираем направление…
@@ -688,7 +714,13 @@ watch(
                   personas.find((p) => p.id === chat?.opponent_persona_id)
                     ?.name || "Оппонент"
                 }}
-                · Сложность {{ chat.difficulty }}
+                ·
+                {{
+                  difficultyLabel(
+                    personas.find((p) => p.id === chat?.opponent_persona_id),
+                    chat.difficulty,
+                  )
+                }}
               </p>
             </header>
             <div

@@ -1,8 +1,9 @@
-import pytest
 from pydantic import ValidationError
+import pytest
+from tests_helpers import EXERCISE_KINDS, exercise_kinds
 
-from vibedebate.ai.exercise_policy import EXERCISE_KINDS, exercise_kinds
-from vibedebate.ai.exercises import ExerciseRequest, exercise_schema
+from vibedebate.ai.exercises.dto import ExerciseRequest
+from vibedebate.ai.exercises.schema import exercise_schema
 
 
 def test_format_is_selected_by_issue_not_client():

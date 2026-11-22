@@ -42,6 +42,12 @@ export function makeRouter() {
         meta: { authenticated: true },
       },
       {
+        path: "/admin",
+        name: "admin",
+        component: () => import("../pages/AdminPage.vue"),
+        meta: { authenticated: true, admin: true },
+      },
+      {
         path: "/profile",
         name: "profile",
         component: ProfilePage,
@@ -58,6 +64,10 @@ export function makeRouter() {
     if (!state.profile.value) await state.load();
     if (!state.profile.value)
       return to.name === "profile" ? true : { name: "profile" };
+    if (to.meta.admin)
+      return state.profile.value.roles?.includes("admin")
+        ? true
+        : { name: "debates" };
     if (!state.profile.value.onboardingCompleted)
       return to.name === "onboarding" ? true : { name: "onboarding" };
     return to.name === "welcome" || to.name === "onboarding"

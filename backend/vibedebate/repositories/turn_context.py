@@ -1,4 +1,3 @@
-
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -34,11 +33,13 @@ class TurnContextRepository:
         return list(reversed([MessageResponse.model_validate(m) for m in rows]))
 
     async def history(
-        self, chat_id: UUID, through_sequence: int
+        self, chat_id: UUID, through_sequence: int, after_sequence: int = 0
     ) -> list[MessageResponse]:
         return [
             MessageResponse.model_validate(m)
-            for m in await self.source.completed_history(chat_id, through_sequence)
+            for m in await self.source.completed_history(
+                chat_id, through_sequence, after_sequence
+            )
         ]
 
     async def head(self, chat_id: UUID, through_sequence: int) -> int:
@@ -69,8 +70,10 @@ class CachedTurnContextRepository:
         return await self.source.tail(chat_id, through_sequence)
 
     async def history(
-        self, chat_id: UUID, through_sequence: int
+        self, chat_id: UUID, through_sequence: int, after_sequence: int = 0
     ) -> list[MessageResponse]:
+        if after_sequence:
+            return await self.source.history(chat_id, through_sequence, after_sequence)
         head = await self.source.head(chat_id, through_sequence)
         cached_tail = await self.tail(chat_id, through_sequence)
         tail = [m for m in cached_tail if m.sequence_no <= through_sequence]

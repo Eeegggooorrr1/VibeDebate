@@ -1,6 +1,4 @@
 from __future__ import annotations
-from vibedebate.ai.exceptions import AIError, AIInvalidResponseError
-from vibedebate.services.debate.exceptions import ChatInactiveError, DebateInactiveError
 
 import asyncio
 import json
@@ -8,32 +6,33 @@ import logging
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from uuid import UUID
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from vibedebate.ai.contracts import AIProvider, AIMessage
-from vibedebate.ai.debate import DebateIntelligence, DebatePlan, ChatSeed, check_context
-from vibedebate.ai.prompts import opponent_instruction
-from vibedebate.ai.replies import reply_context
-from vibedebate.ai.opponent_reply import (
-    OpponentReplyFilter,
-    OpponentChunk,
-    victory_marker,
-)
-from vibedebate.services.debate.progression import ChatProgressPolicy
-from vibedebate.schemas.internal.progression import ProgressState
-from vibedebate.ai.usage import usage_scope
-from vibedebate.core.config import AISettings
+from vibedebate.ai.debates.dto import DebatePlan, ChatSeed
+from vibedebate.ai.debates.interfaces import DebateIntelligence
+from vibedebate.ai.generation.budget import ContextBudgetPolicy
+from vibedebate.ai.opponent.dto import OpponentChunk
+from vibedebate.ai.opponent.service import OpponentReplyService
+from vibedebate.ai.personas.service import PersonaRegistry
+from vibedebate.ai.prompts.references import ReplyReferenceRenderer
+from vibedebate.ai.providers.dto import AIMessage
+from vibedebate.ai.providers.exceptions import AIError, AIInvalidResponseError
+from vibedebate.ai.usage.context import AIUsageContext
 from vibedebate.core.db import transaction
 from vibedebate.core.exceptions import AppError
 from vibedebate.models.debate import Debate, DebateChat, ChatMessage
 from vibedebate.models.enums import ChatSide, UserStatus
 from vibedebate.repositories.analysis import AnalysisRepository
+from vibedebate.repositories.chat_reads import ChatReadRepository
 from vibedebate.repositories.debate import DebateRepository
+from vibedebate.repositories.turn_context import TurnContextRepositoryFactory
 from vibedebate.repositories.user import UserRepository
+from vibedebate.schemas.internal.analysis import AnalysisContext
 from vibedebate.schemas.internal.debate import PreparedTurn
+from vibedebate.schemas.internal.progression import ProgressState
 from vibedebate.schemas.internal.user import CurrentUser
 from vibedebate.schemas.requests.debate import (
     AdvancedDebateCreate,
@@ -48,6 +47,9 @@ from vibedebate.schemas.responses.debate import (
     MessageResponse,
 )
 from vibedebate.services.debate.analysis import AnalysisService
+from vibedebate.services.debate.compression import ContextCompressionService
+from vibedebate.services.debate.exceptions import ChatInactiveError, DebateInactiveError
+from vibedebate.services.debate.progression import ChatProgressPolicy
 from vibedebate.services.user.exceptions import UserDeletedError
 
 logger = logging.getLogger(__name__)
@@ -57,10 +59,16 @@ logger = logging.getLogger(__name__)
 class DebateService:
     factory: async_sessionmaker[AsyncSession]
     intelligence: DebateIntelligence
-    provider: AIProvider
-    settings: AISettings
+    compression: ContextCompressionService
+    references: ReplyReferenceRenderer
+    opponent: OpponentReplyService
+    personas: PersonaRegistry
+    context_budget: ContextBudgetPolicy
+    usage: AIUsageContext
     analyses: AnalysisService
     progression: ChatProgressPolicy
+    reads: ChatReadRepository
+    context_repositories: TurnContextRepositoryFactory
 
     async def archive_debate(self, current: CurrentUser, debate_id: UUID) -> None:
         async with transaction(self.factory) as session:
@@ -155,12 +163,21 @@ class DebateService:
 
             persona_id = persona.id
 
-        with usage_scope(user_id, "debate_plan"):
+        with self.usage.scope(user_id, "debate_plan"):
             plan, _ = await self.intelligence.plan(
                 {
                     "topic": title,
                     "description": description,
                     "user_position": request.user_position,
+                    "persona": self.personas.context(persona.base_prompt_config),
+                    "difficulty": request.difficulty,
+                }
+            )
+            await self.intelligence.check_content(
+                {
+                    "topic": title,
+                    "user_position": request.user_position,
+                    "generated_plan": plan.model_dump(),
                 }
             )
 
@@ -178,13 +195,9 @@ class DebateService:
         offset: int,
     ) -> list[DebateResponse]:
         async with transaction(self.factory) as session:
-            repo = DebateRepository(session)
             user_id = await self._user(session, current)
 
-            return [
-                DebateResponse.model_validate(d)
-                for d in await repo.debates(user_id, limit, offset)
-            ]
+        return await self.reads.debates(user_id, limit, offset)
 
     async def detail(
         self,
@@ -192,15 +205,9 @@ class DebateService:
         debate_id: UUID,
     ) -> DebateDetail:
         async with transaction(self.factory) as session:
-            repo = DebateRepository(session)
-            debate = await repo.debate(debate_id, await self._user(session, current))
+            user_id = await self._user(session, current)
 
-            return DebateDetail(
-                **DebateResponse.model_validate(debate).model_dump(),
-                chats=[
-                    ChatResponse.model_validate(c) for c in await repo.chats(debate.id)
-                ],
-            )
+        return await self.reads.detail(user_id, debate_id)
 
     async def create_chat(
         self,
@@ -224,7 +231,7 @@ class DebateService:
                 "title": request.title,
                 "description": request.description,
                 "side": request.side,
-                "persona": persona.base_prompt_config,
+                "persona": self.personas.context(persona.base_prompt_config),
                 "difficulty": request.difficulty,
                 "existing_topics": [
                     {"title": c.title, "seed_claim": c.seed_claim}
@@ -233,6 +240,10 @@ class DebateService:
             }
 
         seed = await self._chat_seed(request, debate, context)
+        with self.usage.scope(debate.user_id, "content_check", debate_id=debate.id):
+            await self.intelligence.check_content(
+                context | {"generated_seed": seed.model_dump()}
+            )
 
         async with transaction(self.factory) as session:
             repo = DebateRepository(session)
@@ -261,13 +272,13 @@ class DebateService:
             context = self._context(debate) | {
                 "side": request.side,
                 "direction": request.title,
-                "persona": persona.base_prompt_config,
+                "persona": self.personas.context(persona.base_prompt_config),
                 "difficulty": request.difficulty,
                 "existing_topics": [c.title for c in await repo.chats(debate_id)],
                 "previous_titles": request.previous_titles,
             }
 
-        with usage_scope(debate.user_id, "chat_suggestion", debate_id=debate_id):
+        with self.usage.scope(debate.user_id, "chat_suggestion", debate_id=debate_id):
             suggestion, _ = await self.intelligence.suggest(context)
 
         return suggestion
@@ -290,11 +301,9 @@ class DebateService:
         chat_id: UUID,
     ) -> ChatResponse:
         async with transaction(self.factory) as session:
-            chat = await DebateRepository(session).chat(
-                chat_id, await self._user(session, current)
-            )
+            user_id = await self._user(session, current)
 
-            return ChatResponse.model_validate(chat)
+        return await self.reads.chat(user_id, chat_id)
 
     async def messages(
         self,
@@ -302,15 +311,27 @@ class DebateService:
         chat_id: UUID,
         limit: int,
         offset: int,
+        after_sequence: int = 0,
     ) -> list[MessageResponse]:
         async with transaction(self.factory) as session:
-            repo = DebateRepository(session)
-            await repo.chat(chat_id, await self._user(session, current))
+            user_id = await self._user(session, current)
 
-            return [
-                MessageResponse.model_validate(m)
-                for m in await repo.messages(chat_id, limit, offset)
-            ]
+        return await self.reads.messages(
+            user_id, chat_id, limit, offset, after_sequence
+        )
+
+    async def analyses_batch(
+        self, current: CurrentUser, chat_id: UUID, message_ids: list[UUID]
+    ):
+        async with transaction(self.factory) as session:
+            user_id = await self._user(session, current)
+
+        await self.reads.analyzable_ids(user_id, chat_id, message_ids)
+        results = await self.reads.analysis_batch(message_ids)
+        for result in results:
+            if result.status == "pending":
+                self.analyses.start(result.message_id)
+        return results
 
     async def prepare_turn(
         self,
@@ -319,6 +340,7 @@ class DebateService:
         request: MessageCreate,
         key: str,
     ) -> PreparedTurn:
+        self.context_budget.check([AIMessage(role="user", content=request.content)])
         async with transaction(self.factory) as session:
             repo = DebateRepository(session)
             chat = await repo.chat(
@@ -351,9 +373,41 @@ class DebateService:
 
             await AnalysisRepository(session).create(user.id)
 
-            return await self._complete_turn_context(
+            snapshot = await self._complete_turn_context(
                 repo, chat, debate, snapshot, request
             )
+
+        try:
+            count = len(snapshot.history)
+            prefix = snapshot.messages[:-count]
+            compressed = await self.compression.prepare(
+                chat_id,
+                snapshot.user_id,
+                snapshot.debate_id,
+                snapshot.history,
+                prefix,
+                snapshot.context,
+                state=snapshot.summary_state,
+            )
+            snapshot.messages = prefix + compressed.messages
+            self.context_budget.check(snapshot.messages)
+            analysis = snapshot.analysis_context
+            snapshot.analysis_context = AnalysisContext(
+                await self.analyses.grounding.enrich(
+                    analysis.messages[:-count]
+                    + self.compression.builder.tail(snapshot.history, compressed.state),
+                    chat_id,
+                    compressed.state,
+                    snapshot.user.content,
+                ),
+                analysis.user_id,
+                analysis.debate_id,
+                analysis.chat_id,
+            )
+            return snapshot
+        except BaseException:
+            await asyncio.shield(self._finish(snapshot, "", True))
+            raise
 
     async def _finish(
         self,
@@ -387,8 +441,6 @@ class DebateService:
                 )
 
             if seed is not None:
-                chat = await repo.message_chat(snapshot.response.id)
-
                 chat.title, chat.description, chat.seed_claim = (
                     seed.title,
                     seed.description,
@@ -404,7 +456,7 @@ class DebateService:
         if not snapshot.first_attack:
             return None
 
-        with usage_scope(
+        with self.usage.scope(
             snapshot.user_id,
             "attack_seed",
             debate_id=snapshot.debate_id,
@@ -413,10 +465,10 @@ class DebateService:
         ):
             seed, _ = await self.intelligence.seed(snapshot.context)
 
-        snapshot.messages[0] = opponent_instruction(
+        snapshot.messages[0] = self.opponent.instruction(
             snapshot.context | {"seed_claim": seed.seed_claim}
         )
-        check_context(snapshot.messages, self.settings)
+        self.context_budget.check(snapshot.messages)
 
         return seed
 
@@ -432,7 +484,7 @@ class DebateService:
 
             return
 
-        self.analyses.start(snapshot.user.id)
+        self.analyses.start(snapshot.user.id, snapshot.analysis_context)
         text, completed, persisted = "", False, False
         user_victory = False
         seed = None
@@ -476,14 +528,15 @@ class DebateService:
         snapshot: PreparedTurn,
         request: MessageCreate,
     ) -> PreparedTurn:
-        persona = await repo.persona(chat.opponent_persona_id, chat.difficulty)
+        contexts = self.context_repositories.bind(repo)
+        persona = await contexts.persona(chat.opponent_persona_id, chat.difficulty)
 
         context = self._context(debate) | {
             "side": chat.side,
             "seed_claim": chat.seed_claim,
             "difficulty": chat.difficulty,
-            "persona": persona.base_prompt_config,
-            "victory_marker": victory_marker(),
+            "persona": self.personas.context(persona.base_prompt_config),
+            "victory_marker": self.opponent.victory_marker(),
         }
 
         if chat.side == ChatSide.DEFENSE:
@@ -492,11 +545,26 @@ class DebateService:
                 "Локальная позиция пользователя определяется его сообщениями: он проверяет тезис ИИ."
             )
 
-        history = await repo.messages(chat.id)
+        state = await self.compression.repository.load(repo.session, chat.id)
+        after = (
+            state.covered_through_sequence_no
+            if state and state.covered_through_sequence_no < snapshot.user.sequence_no
+            else 0
+        )
+        snapshot.summary_state = state if after else None
+        history = await contexts.history(chat.id, snapshot.user.sequence_no - 1, after)
 
-        messages = [opponent_instruction(context)]
+        history.append(snapshot.user)
+        snapshot.analysis_context = AnalysisContext(
+            self.analyses.context_messages(snapshot.user, chat, debate, history),
+            chat.user_id,
+            chat.debate_id,
+            chat.id,
+        )
+
+        messages = [self.opponent.instruction(context)]
         messages.extend(
-            reply_context(
+            self.references.messages(
                 snapshot.user.reply_to_message_id, snapshot.user.reply_to_content
             )
         )
@@ -505,7 +573,7 @@ class DebateService:
             for m in history
             if m.id != snapshot.response.id and m.generation_status == "completed"
         )
-        check_context(messages, self.settings)
+        snapshot.history = history
         snapshot.messages = messages
         snapshot.first_attack = (
             chat.side == ChatSide.ATTACK
@@ -515,6 +583,10 @@ class DebateService:
                 for m in history
             )
         )
+        if snapshot.first_attack and after:
+            snapshot.first_attack = not await repo.has_completed_assistant(
+                chat.id, snapshot.user.sequence_no - 1
+            )
         snapshot.context = context | {"first_argument": request.content}
 
         return snapshot
@@ -528,7 +600,7 @@ class DebateService:
         if request.accepted_suggestion:
             seed = ChatSeed(**request.accepted_suggestion.model_dump(exclude={"hint"}))
         elif request.side == ChatSide.DEFENSE:
-            with usage_scope(debate.user_id, "defense_seed", debate_id=debate.id):
+            with self.usage.scope(debate.user_id, "defense_seed", debate_id=debate.id):
                 seed, _ = await self.intelligence.seed(context)
         else:
             seed = ChatSeed(
@@ -653,23 +725,14 @@ class DebateService:
         self,
         snapshot: PreparedTurn,
     ) -> AsyncIterator[OpponentChunk]:
-        reply_filter = OpponentReplyFilter(snapshot.context.get("victory_marker"))
-        with usage_scope(
+        with self.usage.scope(
             snapshot.user_id,
             "opponent_reply",
             debate_id=snapshot.debate_id,
             chat_id=snapshot.user.chat_id,
             message_id=snapshot.response.id,
         ):
-            async for chunk in self.provider.stream(snapshot.messages):
-                visible = reply_filter.feed(chunk.delta)
-                if chunk.finished:
-                    tail, won = reply_filter.finish()
-                    yield OpponentChunk(
-                        delta=visible + tail,
-                        usage=chunk.usage,
-                        finished=True,
-                        user_victory=won,
-                    )
-                else:
-                    yield OpponentChunk(delta=visible, usage=chunk.usage)
+            async for chunk in self.opponent.stream(
+                snapshot.messages, snapshot.context.get("victory_marker")
+            ):
+                yield chunk

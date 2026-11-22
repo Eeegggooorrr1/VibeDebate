@@ -3,11 +3,12 @@ from vibedebate.repositories.catalog import CategoryRepository
 from vibedebate.schemas.responses.catalog import CategoryResponse
 from vibedebate.schemas.responses.catalog import TopicResponse, PersonaResponse
 from uuid import UUID
+from vibedebate.repositories.catalog_reads import CatalogReadRepository
 
 
 @dataclass
 class CategoryService:
-    category_repository: CategoryRepository
+    category_repository: CatalogReadRepository
 
     async def list_topics(
         self,
@@ -17,9 +18,7 @@ class CategoryService:
     ) -> list[TopicResponse]:
         return [
             TopicResponse.model_validate(t)
-            for t in await self.category_repository.list_topics(
-                category_id, limit, offset
-            )
+            for t in await self.category_repository.topics(category_id, limit, offset)
         ]
 
     async def list_personas(
@@ -27,7 +26,7 @@ class CategoryService:
     ) -> list[PersonaResponse]:
         return [
             PersonaResponse.model_validate(p)
-            for p in await self.category_repository.list_personas()
+            for p in await self.category_repository.personas()
         ]
 
     async def list_active_categories(
@@ -35,5 +34,5 @@ class CategoryService:
     ) -> list[CategoryResponse]:
         return [
             CategoryResponse.model_validate(category)
-            for category in await self.category_repository.list_active_categories()
+            for category in await self.category_repository.categories()
         ]

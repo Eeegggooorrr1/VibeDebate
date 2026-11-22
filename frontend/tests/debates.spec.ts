@@ -156,7 +156,19 @@ test("advanced debate creation, streaming and responsive workspace", async ({
       await new Promise((resolve) => setTimeout(resolve, 180));
       return route.fulfill({ json: debate.chats.find((c) => c.id === "c2") });
     }
-    if (path.endsWith("/messages")) return route.fulfill({ json: history });
+    if (path.endsWith("/analyses")) return route.fulfill({ json: [] });
+    if (path.endsWith("/messages"))
+      return route.fulfill({
+        json: history.filter(
+          (m) =>
+            m.sequence_no >
+            Number(
+              new URL(route.request().url()).searchParams.get(
+                "after_sequence",
+              ) || 0,
+            ),
+        ),
+      });
     if (path.endsWith("/chats/c1"))
       return route.fulfill({ json: debate.chats[0] });
     if (path.endsWith("/debates/d1")) return route.fulfill({ json: debate });

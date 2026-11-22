@@ -1,18 +1,22 @@
-from vibedebate.ai.exceptions import AIError
 import json
-import pytest
+
 from jinja2 import UndefinedError
-from vibedebate.ai.prompts import (
+import pytest
+from tests_helpers import WEIGHTS
+from tests_helpers import build_analyzer
+from tests_helpers import build_intelligence
+from tests_helpers import (
     render_task,
     structured_messages,
     opponent_instruction,
     ENV,
     TASKS,
 )
-from vibedebate.ai.contracts import AIProvider, AIResult, AIMessage
-from vibedebate.ai.debate import TemplateDebateIntelligence
-from vibedebate.ai.tasks import TemplateMessageAnalyzer, WEIGHTS
-from vibedebate.core.config import AISettings
+
+from vibedebate.ai.config import AISettings
+from vibedebate.ai.providers.dto import AIResult, AIMessage
+from vibedebate.ai.providers.exceptions import AIError
+from vibedebate.ai.providers.interfaces import AIProvider
 
 
 def test_templates_require_variables_and_do_not_evaluate_user_templates():
@@ -99,15 +103,22 @@ async def test_analysis_computes_score_and_rejects_invented_quotes():
     )
 
     class Fake(AIProvider):
-        async def complete(self, messages, *, json_output=False):
+        async def complete(self, messages, *, json_output=False, options=None):
             return AIResult(content=json.dumps(data))
 
         async def stream(self, messages):
             raise NotImplementedError
             yield
 
-    analyzer = TemplateMessageAnalyzer(
-        TemplateDebateIntelligence(Fake(), AISettings(_env_file=None))
+    analyzer = build_analyzer(
+        build_intelligence(
+            Fake(),
+            AISettings(
+                deepseek_base_url="https://deepseek.test",
+                deepseek_model="test-model",
+                _env_file=None,
+            ),
+        )
     )
     messages = [AIMessage(role="user", content="Actual argument")]
     assert (await analyzer.analyze(messages)).overall_score == 75
@@ -130,7 +141,7 @@ async def test_manual_defense_excludes_conflicting_global_position():
     captured = []
 
     class Fake(AIProvider):
-        async def complete(self, messages, *, json_output=False):
+        async def complete(self, messages, *, json_output=False, options=None):
             captured.append(json.loads(messages[-1].content))
             return AIResult(
                 content=json.dumps(
@@ -145,7 +156,14 @@ async def test_manual_defense_excludes_conflicting_global_position():
         async def stream(self, messages):
             yield
 
-    intelligence = TemplateDebateIntelligence(Fake(), AISettings(_env_file=None))
+    intelligence = build_intelligence(
+        Fake(),
+        AISettings(
+            deepseek_base_url="https://deepseek.test",
+            deepseek_model="test-model",
+            _env_file=None,
+        ),
+    )
     await intelligence.seed(
         dict(
             side="defense",

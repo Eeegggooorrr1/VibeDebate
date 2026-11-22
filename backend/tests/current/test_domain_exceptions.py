@@ -1,7 +1,7 @@
 import pytest
 
-from vibedebate.ai.contracts import AIUsage
-from vibedebate.ai.exceptions import AIError, AIInvalidResponseError
+from vibedebate.ai.providers.dto import AIUsage
+from vibedebate.ai.providers.exceptions import AIError, AIInvalidResponseError
 from vibedebate.services.debate.exceptions import (
     ChatBusyError,
     DebateInactiveError,

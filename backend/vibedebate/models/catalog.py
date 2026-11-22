@@ -55,6 +55,14 @@ class OpponentPersona(Entity, Base):
     available_difficulties: Mapped[list] = mapped_column(JSONB)
     is_active: Mapped[bool] = mapped_column(default=True, server_default="true")
 
+    @property
+    def difficulty_labels(self) -> dict[int, str]:
+        labels = self.base_prompt_config.get("difficulty_labels", {})
+        return {
+            level: labels.get(str(level), str(level))
+            for level in self.available_difficulties
+        }
+
 
 class LearningAsset(Entity, Base):
     __tablename__ = "learning_assets"
