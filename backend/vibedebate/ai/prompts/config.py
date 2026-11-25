@@ -18,6 +18,7 @@ class PromptSettings:
         "analysis",
         "summary",
         "suggest",
+        "automatic",
     )
     directions: tuple[str, ...] = ("attack", "defense")
     task_path: str = "tasks/{name}/main.jinja"

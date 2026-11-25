@@ -6,15 +6,20 @@ import {
   difficultyLabel,
   personaImage,
 } from "../features/debates/personas";
-import { computed, nextTick, onMounted, ref, watch } from "vue";
-import { useRouter } from "vue-router";
+import { computed, nextTick, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import GlassPanel from "../components/ui/GlassPanel.vue";
 import LiquidDisclosure from "../components/ui/LiquidDisclosure.vue";
 import AppButton from "../components/ui/AppButton.vue";
 import { request } from "../api/http";
 import { allPages, post, failure } from "../api/debates";
 import type { Debate, Topic, Persona, Category } from "../api/debate-contracts";
+import AutomaticDebatePanel from "../features/debates/AutomaticDebatePanel.vue";
+import { useProfile } from "../features/profile/useProfile";
 const router = useRouter();
+const route = useRoute();
+const { profile } = useProfile();
+const automatic = computed(() => route.query.mode === "auto");
 const topicsLoading = ref(false);
 const step = ref(0),
   stepHeading = ref<HTMLElement>();
@@ -104,7 +109,13 @@ async function load() {
     loading.value = false;
   }
 }
-onMounted(load);
+watch(
+  automatic,
+  (enabled) => {
+    if (!enabled && !personas.value.length) void load();
+  },
+  { immediate: true },
+);
 async function create() {
   if (step.value !== 5 || busy.value) return;
   busy.value = true;
@@ -128,12 +139,41 @@ async function create() {
 </script>
 <template>
   <main class="debate-page create-page">
-    <RouterLink to="/debates" class="muted">К моим дебатам</RouterLink>
+    <RouterLink v-if="profile?.onboardingCompleted" to="/debates" class="muted"
+      >К моим дебатам</RouterLink
+    >
+    <RouterLink v-else to="/onboarding" class="muted">К анкете</RouterLink>
     <header class="debate-heading">
       <h1>Новые дебаты</h1>
-      <span class="muted">Продвинутый режим</span>
     </header>
-    <GlassPanel class="create-panel wizard-panel">
+    <nav
+      v-if="profile?.onboardingCompleted"
+      class="debate-mode-switch"
+      aria-label="Режим дебатов"
+    >
+      <RouterLink
+        to="/debates/new?mode=auto"
+        custom
+        v-slot="{ href, navigate }"
+      >
+        <a
+          :href="href"
+          :aria-current="automatic ? 'page' : undefined"
+          @click="navigate"
+          >Автоматический</a
+        >
+      </RouterLink>
+      <RouterLink to="/debates/new" custom v-slot="{ href, navigate }">
+        <a
+          :href="href"
+          :aria-current="!automatic ? 'page' : undefined"
+          @click="navigate"
+          >Продвинутый</a
+        >
+      </RouterLink>
+    </nav>
+    <AutomaticDebatePanel v-if="automatic" />
+    <GlassPanel v-else class="create-panel wizard-panel">
       <nav class="wizard-progress" aria-label="Этапы создания">
         <button
           v-for="(name, i) in steps"

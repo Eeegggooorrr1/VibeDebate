@@ -21,16 +21,19 @@ export function makeRouter() {
       },
       {
         path: "/debates/new",
+        name: "new-debate",
         component: NewDebatePage,
         meta: { authenticated: true },
       },
       {
         path: "/debates/:id/chats/:chatId?",
+        name: "debate-chat",
         component: DebatePage,
         meta: { authenticated: true },
       },
       {
         path: "/debates/:id",
+        name: "debate-workspace",
         component: DebatePage,
         meta: { authenticated: true },
       },
@@ -69,7 +72,12 @@ export function makeRouter() {
         ? true
         : { name: "debates" };
     if (!state.profile.value.onboardingCompleted)
-      return to.name === "onboarding" ? true : { name: "onboarding" };
+      return to.name === "onboarding" ||
+        to.name === "debate-workspace" ||
+        to.name === "debate-chat" ||
+        (to.name === "new-debate" && to.query.mode === "auto")
+        ? true
+        : { name: "onboarding" };
     return to.name === "welcome" || to.name === "onboarding"
       ? { name: "debates" }
       : true;

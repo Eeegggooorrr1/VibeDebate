@@ -25,6 +25,23 @@ class AdvancedDebateCreate(DebateInput):
         return self
 
 
+class BasicDebatePreview(DebateInput):
+    excluded_topic_ids: list[UUID] = Field(default_factory=list, max_length=12)
+
+
+class BasicDebateCreate(DebateInput):
+    topic_id: UUID
+    topic_title: str = Field(min_length=1, max_length=500)
+    user_position: str = Field(min_length=1, max_length=4000)
+    opponent_position: str = Field(min_length=1, max_length=4000)
+
+    @model_validator(mode="after")
+    def distinct_positions(self) -> Self:
+        if self.user_position.casefold() == self.opponent_position.casefold():
+            raise ValueError("Positions must differ")
+        return self
+
+
 class SuggestionRequest(DebateInput):
     side: Literal["attack", "defense"]
     title: str = Field(default="", max_length=300)

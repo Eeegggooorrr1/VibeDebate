@@ -146,6 +146,12 @@ async function retry() {
           >Редактировать</AppButton
         >
       </div>
+      <RouterLink
+        v-if="onboarding && profile && showForm"
+        to="/debates/new?mode=auto"
+        class="muted"
+        >Начать без анкеты</RouterLink
+      >
     </GlassPanel>
   </main>
 </template>

@@ -1,5 +1,6 @@
 from dishka import Provider, Scope, provide
 from vibedebate.repositories.user import UserRepository
+from vibedebate.repositories.user_questionnaire import UserQuestionnaireRepository
 from vibedebate.repositories.catalog import CategoryRepository
 from vibedebate.repositories.audit import AuditRepository
 from vibedebate.services.user.tokens import TokenVerifier
@@ -48,6 +49,7 @@ class ApplicationProvider(Provider):
     verifier = provide(TokenVerifier, scope=Scope.APP)
     keycloak_client = provide(KeycloakUserClient, scope=Scope.APP)
     user_repository = provide(UserRepository, scope=Scope.REQUEST)
+    questionnaire_repository = provide(UserQuestionnaireRepository, scope=Scope.REQUEST)
     category_repository = provide(CategoryRepository, scope=Scope.REQUEST)
     audit_repository = provide(AuditRepository, scope=Scope.REQUEST)
     profile_service = provide(UserService, scope=Scope.REQUEST)

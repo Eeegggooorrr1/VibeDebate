@@ -10,6 +10,17 @@ class User(Entity, Updated, Base):
     __tablename__ = "users"
     __table_args__ = (
         CheckConstraint("status IN ('active','banned','deleted')", name="status"),
+    )
+    keycloak_sub: Mapped[str] = mapped_column(String(255), unique=True)
+    display_name: Mapped[str | None] = mapped_column(String(255))
+    status: Mapped[str] = mapped_column(
+        String(16), default=UserStatus.ACTIVE, server_default=UserStatus.ACTIVE.value
+    )
+
+
+class UserQuestionnaire(Base):
+    __tablename__ = "user_questionnaires"
+    __table_args__ = (
         CheckConstraint(
             "level IS NULL OR level IN ('beginner','intermediate','advanced')",
             name="level",
@@ -19,10 +30,8 @@ class User(Entity, Updated, Base):
             name="difficulty",
         ),
     )
-    keycloak_sub: Mapped[str] = mapped_column(String(255), unique=True)
-    display_name: Mapped[str | None] = mapped_column(String(255))
-    status: Mapped[str] = mapped_column(
-        String(16), default=UserStatus.ACTIVE, server_default=UserStatus.ACTIVE.value
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
     level: Mapped[str | None] = mapped_column(String(16))
     goals: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
@@ -36,7 +45,7 @@ class User(Entity, Updated, Base):
 class UserInterest(Base):
     __tablename__ = "user_interests"
     user_id: Mapped[UUID] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+        ForeignKey("user_questionnaires.user_id", ondelete="CASCADE"), primary_key=True
     )
     topic_category_id: Mapped[UUID] = mapped_column(
         ForeignKey("topic_categories.id", ondelete="CASCADE"), primary_key=True

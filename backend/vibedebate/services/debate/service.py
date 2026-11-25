@@ -38,6 +38,7 @@ from vibedebate.schemas.internal.progression import ProgressState
 from vibedebate.schemas.internal.user import CurrentUser
 from vibedebate.schemas.requests.debate import (
     AdvancedDebateCreate,
+    BasicDebateCreate,
     ChatCreate,
     MessageCreate,
     SuggestionRequest,
@@ -152,14 +153,47 @@ class DebateService:
         current: CurrentUser,
         request: AdvancedDebateCreate,
     ) -> DebateDetail:
+        return await self._create(current, request)
+
+    async def create_basic(
+        self,
+        current: CurrentUser,
+        request: BasicDebateCreate,
+        difficulty: int,
+    ) -> DebateDetail:
+        return await self._create(
+            current,
+            AdvancedDebateCreate(
+                topic_id=request.topic_id,
+                user_position=request.user_position,
+                difficulty=difficulty,
+            ),
+            mode="basic",
+            chosen_title=request.topic_title,
+            fixed_opponent_position=request.opponent_position,
+        )
+
+    async def _create(
+        self,
+        current: CurrentUser,
+        request: AdvancedDebateCreate,
+        *,
+        mode: str = "advanced",
+        chosen_title: str | None = None,
+        fixed_opponent_position: str | None = None,
+    ) -> DebateDetail:
         async with transaction(self.factory) as session:
             user_id = await self._user(session, current)
 
             repo = DebateRepository(session)
-            topic = await repo.topic(request.topic_id) if request.topic_id else None
+            topic = (
+                await repo.topic(request.topic_id, basic_only=mode == "basic")
+                if request.topic_id
+                else None
+            )
 
-            title = topic.title if topic else request.custom_topic
-            description = topic.description if topic else ""
+            title = chosen_title or (topic.title if topic else request.custom_topic)
+            description = topic.description if topic and title == topic.title else ""
             persona = await repo.persona(
                 request.opponent_persona_id, request.difficulty
             )
@@ -168,15 +202,20 @@ class DebateService:
             await self.quota.require(UsageRepository(session), user_id)
 
         with self.usage.scope(user_id, "debate_plan"):
-            plan, _ = await self.intelligence.plan(
-                {
-                    "topic": title,
-                    "description": description,
-                    "user_position": request.user_position,
-                    "persona": self.personas.context(persona.base_prompt_config),
-                    "difficulty": request.difficulty,
-                }
-            )
+            context = {
+                "topic": title,
+                "description": description,
+                "user_position": request.user_position,
+                "persona": self.personas.context(persona.base_prompt_config),
+                "difficulty": request.difficulty,
+            }
+            if fixed_opponent_position is not None:
+                context["fixed_opponent_position"] = fixed_opponent_position
+            plan, _ = await self.intelligence.plan(context)
+            if fixed_opponent_position is not None:
+                plan = plan.model_copy(
+                    update={"opponent_position": fixed_opponent_position}
+                )
             await self.intelligence.check_content(
                 {
                     "topic": title,
@@ -189,7 +228,13 @@ class DebateService:
             repo = DebateRepository(session)
 
             return await self._save_debate(
-                repo, request, user_id, persona_id, title, plan
+                repo,
+                request,
+                user_id,
+                persona_id,
+                title,
+                plan,
+                mode=mode,
             )
 
     async def list(
@@ -226,6 +271,7 @@ class DebateService:
             if debate.status != "active":
                 raise DebateInactiveError()
 
+            request = await self._chat_settings(repo, debate, request)
             persona = await repo.persona(
                 request.opponent_persona_id, request.difficulty
             )
@@ -271,6 +317,7 @@ class DebateService:
                 raise DebateInactiveError()
 
             await self.quota.require(UsageRepository(session), debate.user_id)
+            request = await self._chat_settings(repo, debate, request)
             persona = await repo.persona(
                 request.opponent_persona_id, request.difficulty
             )
@@ -288,6 +335,20 @@ class DebateService:
             suggestion, _ = await self.intelligence.suggest(context)
 
         return suggestion
+
+    @staticmethod
+    async def _chat_settings[Request: (
+        ChatCreate,
+        SuggestionRequest,
+    )](repo: DebateRepository, debate: Debate, request: Request,) -> Request:
+        if debate.mode != "basic":
+            return request
+        difficulty = await repo.opening_difficulty(debate.id)
+        if difficulty is None:
+            difficulty = min(await repo.basic_difficulties())
+        return request.model_copy(
+            update={"opponent_persona_id": None, "difficulty": difficulty}
+        )
 
     async def analysis(
         self,
@@ -632,16 +693,18 @@ class DebateService:
         persona_id: UUID,
         title: str,
         plan: DebatePlan,
+        *,
+        mode: str,
     ) -> DebateDetail:
         if request.topic_id:
-            await repo.topic(request.topic_id)
+            await repo.topic(request.topic_id, basic_only=mode == "basic")
 
         await repo.persona(persona_id, request.difficulty)
 
         debate = await repo.add(
             Debate(
                 user_id=user_id,
-                mode="advanced",
+                mode=mode,
                 topic_id=request.topic_id,
                 custom_topic=request.custom_topic,
                 topic_title=title,

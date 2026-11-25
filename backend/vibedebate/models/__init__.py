@@ -1,5 +1,5 @@
 from vibedebate.models.base import Base
-from vibedebate.models.user import User, UserInterest, AdminAuditLog
+from vibedebate.models.user import User, UserInterest, UserQuestionnaire, AdminAuditLog
 from vibedebate.models.catalog import (
     TopicCategory,
     Topic,

@@ -149,8 +149,10 @@ class DebateRepository:
     async def topic(
         self,
         topic_id: UUID,
+        *,
+        basic_only: bool = False,
     ) -> Topic:
-        topic = await self.session.scalar(
+        query = (
             select(Topic)
             .join(TopicCategory)
             .where(
@@ -159,11 +161,33 @@ class DebateRepository:
                 TopicCategory.is_active.is_(True),
             )
         )
+        if basic_only:
+            query = query.where(Topic.is_available_in_basic_mode.is_(True))
+        topic = await self.session.scalar(query)
 
         if topic is None:
             raise TopicUnavailableError()
 
         return topic
+
+    async def basic_difficulties(self) -> list[int]:
+        levels = await self.session.scalar(
+            select(OpponentPersona.available_difficulties).where(
+                OpponentPersona.key == "basic",
+                OpponentPersona.is_active.is_(True),
+            )
+        )
+        if not levels:
+            raise OpponentUnavailableError()
+        return levels
+
+    async def opening_difficulty(self, debate_id: UUID) -> int | None:
+        return await self.session.scalar(
+            select(DebateChat.difficulty)
+            .where(DebateChat.debate_id == debate_id, DebateChat.side == "defense")
+            .order_by(DebateChat.created_at, DebateChat.id)
+            .limit(1)
+        )
 
     async def persona(
         self,

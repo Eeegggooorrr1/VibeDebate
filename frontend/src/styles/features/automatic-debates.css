@@ -1,0 +1,127 @@
+.debate-mode-switch {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.debate-mode-switch a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  text-decoration: none;
+  color: var(--color-muted);
+  border: 1px solid var(--color-rule);
+}
+
+.debate-mode-switch a[aria-current="page"] {
+  color: var(--color-ink);
+  border-color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-action) 35%, transparent);
+}
+
+.automatic-debates,
+.automatic-options,
+.automatic-edit {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.automatic-toolbar,
+.automatic-option-heading,
+.automatic-option-actions {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.automatic-toolbar h2,
+.automatic-toolbar p,
+.automatic-option-heading h3,
+.automatic-debates > p {
+  margin: 0;
+}
+
+.automatic-toolbar h2 {
+  margin-bottom: 4px;
+  font-size: 24px;
+  font-weight: 550;
+}
+
+.automatic-option {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  padding: 22px;
+  border-radius: 16px;
+  border: 1px solid var(--color-rule);
+  background: color-mix(in srgb, var(--color-ground) 58%, transparent);
+  overflow-wrap: anywhere;
+}
+
+.automatic-option-heading h3 {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.automatic-option-heading .muted {
+  font-size: 13px;
+}
+
+.automatic-positions,
+.automatic-edit {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin: 0;
+}
+
+.automatic-positions dt,
+.automatic-edit label {
+  color: var(--color-muted);
+  font-size: 14px;
+}
+
+.automatic-positions dd {
+  margin: 4px 0 0;
+  line-height: 1.5;
+}
+
+.automatic-edit {
+  border: 0;
+  padding: 0;
+}
+
+.automatic-edit label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.automatic-edit label:first-of-type,
+.automatic-edit .error-message {
+  grid-column: 1 / -1;
+}
+
+.automatic-option-actions {
+  justify-content: flex-end;
+  align-items: center;
+}
+
+@media (max-width: 600px) {
+  .automatic-option {
+    padding: 16px;
+  }
+  .automatic-positions,
+  .automatic-edit {
+    grid-template-columns: 1fr;
+  }
+  .automatic-option-actions {
+    justify-content: space-between;
+  }
+}

@@ -1,5 +1,6 @@
 export interface Debate {
   id: string;
+  mode: "basic" | "advanced";
   topic_title: string;
   user_position: string;
   opponent_position: string;

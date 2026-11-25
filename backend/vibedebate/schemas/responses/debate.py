@@ -45,6 +45,19 @@ class DebateDetail(DebateResponse):
     chats: list[ChatResponse]
 
 
+class BasicDebateOption(BaseModel):
+    topic_id: UUID
+    category: str
+    topic_title: str
+    user_position: str
+    opponent_position: str
+
+
+class BasicDebateSuggestions(BaseModel):
+    difficulty: int
+    options: list[BasicDebateOption]
+
+
 class MessageResponse(ORMResponse):
     reply_to_message_id: UUID | None = None
     reply_to_content: str | None = None

@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from vibedebate.repositories.user import UserRepository
+from vibedebate.repositories.user_questionnaire import UserQuestionnaireRepository
 from vibedebate.repositories.catalog import CategoryRepository
 from vibedebate.schemas.internal.user import CurrentUser
 from vibedebate.schemas.requests.user import ProfileUpdate
@@ -16,6 +17,7 @@ from vibedebate.models.user import User
 class UserService:
     user_repository: UserRepository
     category_repository: CategoryRepository
+    questionnaire_repository: UserQuestionnaireRepository
 
     async def get_profile(
         self,
@@ -44,7 +46,8 @@ class UserService:
         if user.status == UserStatus.DELETED:
             raise UserDeletedError()
 
-        await self.user_repository.update_user_profile(user, profile)
+        self.user_repository.set_display_name(user, profile.display_name)
+        await self.questionnaire_repository.save(user.id, profile)
 
         return await self._build_profile(user, current_user)
 
@@ -56,14 +59,15 @@ class UserService:
         if user.status == UserStatus.DELETED:
             raise UserDeletedError()
 
+        questionnaire = await self.questionnaire_repository.read(user.id)
         return UserResponse(
             id=user.id,
             display_name=user.display_name,
             status=user.status,
-            level=user.level,
-            goals=user.goals,
-            preferred_difficulty=user.preferred_difficulty,
-            onboarding_completed=user.onboarding_completed,
-            interests=await self.user_repository.list_user_interest_ids(user.id),
+            level=questionnaire.level,
+            goals=questionnaire.goals,
+            preferred_difficulty=questionnaire.preferred_difficulty,
+            onboarding_completed=questionnaire.onboarding_completed,
+            interests=questionnaire.interests,
             roles=sorted(current_user.roles),
         )

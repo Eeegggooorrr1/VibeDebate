@@ -6,12 +6,15 @@ from dishka.integrations.fastapi import DishkaRoute, FromDishka
 from vibedebate.core.auth.annotations import AuthenticatedUser
 from vibedebate.schemas.requests.debate import (
     AdvancedDebateCreate,
+    BasicDebateCreate,
+    BasicDebatePreview,
     ChatCreate,
     MessageCreate,
     SuggestionRequest,
 )
 from vibedebate.schemas.responses.debate import (
     DebateDetail,
+    BasicDebateSuggestions,
     DebateResponse,
     ChatResponse,
     MessageResponse,
@@ -28,10 +31,29 @@ from vibedebate.ai.exercises.dto import (
 )
 from vibedebate.services.debate.exercises import ExerciseService
 from vibedebate.services.debate.analysis_events import AnalysisEvents
+from vibedebate.services.debate.automatic import AutomaticDebateService
 
 router = APIRouter(prefix="/api/v1", route_class=DishkaRoute, tags=["debates"])
 Limit = Annotated[int, Query(ge=1, le=100)]
 Offset = Annotated[int, Query(ge=0)]
+
+
+@router.post("/debates/basic/suggestions", response_model=BasicDebateSuggestions)
+async def suggest_basic_debate(
+    body: BasicDebatePreview,
+    user: AuthenticatedUser,
+    service: FromDishka[AutomaticDebateService],
+) -> BasicDebateSuggestions:
+    return await service.suggest(user, body)
+
+
+@router.post("/debates/basic", response_model=DebateDetail, status_code=201)
+async def create_basic_debate(
+    body: BasicDebateCreate,
+    user: AuthenticatedUser,
+    service: FromDishka[AutomaticDebateService],
+) -> DebateDetail:
+    return await service.create(user, body)
 
 
 @router.post("/debates/advanced", response_model=DebateDetail, status_code=201)

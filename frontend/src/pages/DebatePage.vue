@@ -532,7 +532,7 @@ watch(
             <p v-if="side === 'attack'" class="muted">
               Можно начать с аргумента без названия.
             </p>
-            <label
+            <label v-if="debate?.mode !== 'basic'"
               >Оппонент<select v-model="persona" class="text-input">
                 <option v-if="!personas.length" value="">По умолчанию</option>
                 <option v-for="p in personas" :key="p.id" :value="p.id">
@@ -540,12 +540,16 @@ watch(
                 </option>
               </select></label
             >
-            <p v-if="selectedPersona" class="persona-selection-preview">
+            <p
+              v-if="debate?.mode !== 'basic' && selectedPersona"
+              class="persona-selection-preview"
+            >
               <img :src="personaImage(selectedPersona)" alt="" />{{
                 selectedPersona.description
               }}
             </p>
             <DifficultySlider
+              v-if="debate?.mode !== 'basic'"
               v-model="difficulty"
               :levels="levels"
               :persona="selectedPersona"

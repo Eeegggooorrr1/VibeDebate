@@ -8,11 +8,13 @@ from vibedebate.ai.analysis.evidence import (
     AnalysisEvidenceRenderer,
 )
 from vibedebate.ai.analysis.interfaces import MessageAnalyzer
+from vibedebate.ai.debates.automatic import AutomaticDebateIntelligence
 from vibedebate.ai.prompts.references import ReplyReferenceRenderer
 from vibedebate.ai.summary.builder import ChatContextBuilder
 from vibedebate.ai.summary.policy import ContextCompressionPolicy
 from vibedebate.ai.usage.context import AIUsageContext
 from vibedebate.core.config.analysis_worker import AnalysisWorkerSettings
+from vibedebate.core.config.automatic import AutomaticDebateSettings
 from vibedebate.repositories.analysis_evidence import AnalysisEvidenceRepository
 from vibedebate.repositories.cached import ReadCache
 from vibedebate.repositories.chat_reads import (
@@ -25,6 +27,12 @@ from vibedebate.repositories.turn_context import TurnContextRepositoryFactory
 from vibedebate.services.debate.analysis import AnalysisService
 from vibedebate.services.debate.analysis_events import AnalysisEvents
 from vibedebate.services.debate.analysis_grounding import AnalysisGroundingService
+from vibedebate.services.debate.automatic import AutomaticDebateService
+from vibedebate.services.debate.automatic_policy import (
+    AutomaticDifficultyPolicy,
+    AutomaticTopicPolicy,
+    PracticePolicy,
+)
 from vibedebate.services.debate.compression import ContextCompressionService
 from vibedebate.services.debate.exercises import ExerciseService
 from vibedebate.services.debate.progression import ChatProgressPolicy
@@ -35,6 +43,16 @@ from .ai import AIProviderRegistry
 
 
 class DebateProvider(AIProviderRegistry):
+    @provide(scope=Scope.APP)
+    def automatic_settings(self) -> AutomaticDebateSettings:
+        return AutomaticDebateSettings()
+
+    practice_policy = provide(PracticePolicy, scope=Scope.APP)
+    topic_policy = provide(AutomaticTopicPolicy, scope=Scope.APP)
+    difficulty_policy = provide(AutomaticDifficultyPolicy, scope=Scope.APP)
+    automatic_intelligence = provide(AutomaticDebateIntelligence, scope=Scope.APP)
+    automatic = provide(AutomaticDebateService, scope=Scope.REQUEST)
+
     usage_quota = provide(UsageQuota, scope=Scope.APP)
 
     @provide(scope=Scope.APP)
