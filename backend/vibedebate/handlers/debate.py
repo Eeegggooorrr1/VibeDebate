@@ -20,8 +20,14 @@ from vibedebate.services.debate.service import DebateService
 from vibedebate.ai.debates.dto import ChatSuggestion
 from vibedebate.schemas.responses.debate import MessageAnalysisResponse
 
-from vibedebate.ai.exercises.dto import Exercise, ExerciseRequest, CheckRequest, Feedback
+from vibedebate.ai.exercises.dto import (
+    Exercise,
+    ExerciseRequest,
+    CheckRequest,
+    Feedback,
+)
 from vibedebate.services.debate.exercises import ExerciseService
+from vibedebate.services.debate.analysis_events import AnalysisEvents
 
 router = APIRouter(prefix="/api/v1", route_class=DishkaRoute, tags=["debates"])
 Limit = Annotated[int, Query(ge=1, le=100)]
@@ -102,8 +108,29 @@ async def chat_analyses(
     user: AuthenticatedUser,
     service: FromDishka[DebateService],
     message_ids: Annotated[list[UUID], Query(min_length=1, max_length=100)],
+    fresh: bool = False,
 ):
-    return await service.analyses_batch(user, chat_id, list(dict.fromkeys(message_ids)))
+    return await service.analyses_batch(
+        user,
+        chat_id,
+        list(dict.fromkeys(message_ids)),
+        fresh=fresh,
+    )
+
+
+@router.get("/chats/{chat_id}/analysis-events", response_class=StreamingResponse)
+async def analysis_events(
+    chat_id: UUID,
+    user: AuthenticatedUser,
+    service: FromDishka[DebateService],
+    events: FromDishka[AnalysisEvents],
+) -> StreamingResponse:
+    await service.authorize_chat(user, chat_id)
+    return StreamingResponse(
+        events.stream(chat_id, user.expires_at),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.post(

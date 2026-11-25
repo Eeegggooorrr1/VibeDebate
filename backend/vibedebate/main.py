@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
@@ -12,6 +13,9 @@ from vibedebate.handlers.catalog import router as catalog_router
 from vibedebate.handlers.health import router as health_router
 from vibedebate.handlers.debate import router as debate_router
 from vibedebate.handlers.admin import router as admin_router
+from vibedebate.handlers.usage import router as usage_router
+from vibedebate.services.debate.analysis import AnalysisService
+from vibedebate.services.debate.analysis_events import AnalysisEvents
 
 
 def create_app(
@@ -27,9 +31,19 @@ def create_app(
             level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s"
         )
 
+        tasks = []
         try:
+            analyses = await container.get(AnalysisService)
+            events = await container.get(AnalysisEvents)
+            tasks = [
+                asyncio.create_task(analyses.recover()),
+                asyncio.create_task(events.listen()),
+            ]
             yield
         finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
             await container.close()
 
     app = FastAPI(title="VibeDebate", lifespan=lifespan)
@@ -38,6 +52,7 @@ def create_app(
     app.include_router(catalog_router)
     app.include_router(debate_router)
     app.include_router(admin_router)
+    app.include_router(usage_router)
     app.add_exception_handler(AppError, app_error_handler)
     setup_dishka(container, app)
 

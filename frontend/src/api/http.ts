@@ -42,13 +42,15 @@ export async function request<T>(
     const messages: Record<number, string> = {
       401: "Сессия завершена. Войдите снова.",
       403: "Доступ к аккаунту ограничен.",
+      429: "Слишком много запросов. Попробуйте позже.",
       422: "Проверьте заполненные поля.",
       503: "Сервис временно недоступен. Попробуйте ещё раз.",
     };
     throw new ApiError(
       response.status,
       body.error?.code || "request_failed",
-      messages[response.status] ||
+      (body.error?.code === "usage_limit_reached" && weeklyLimitMessage) ||
+        messages[response.status] ||
         "Не удалось выполнить запрос. Попробуйте ещё раз.",
       body.detail,
     );
@@ -56,3 +58,6 @@ export async function request<T>(
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
+
+export const weeklyLimitMessage =
+  "Недельный лимит исчерпан. Дата обновления и смена тарифа доступны в профиле.";

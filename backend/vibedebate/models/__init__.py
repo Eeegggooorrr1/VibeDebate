@@ -10,3 +10,4 @@ from vibedebate.models.debate import Debate, DebateChat, ChatMessage
 from vibedebate.models.analysis import MessageAnalysis, AnalysisIssue, LLMUsageEvent
 
 from vibedebate.models.context import ChatContextSummary
+from vibedebate.models.usage import SubscriptionPlan, UserSubscription, UserUsage

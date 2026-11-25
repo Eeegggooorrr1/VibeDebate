@@ -8,3 +8,4 @@ class CurrentUser:
     display_name: str | None
     roles: frozenset[Role]
     blocked: bool = False
+    expires_at: int | None = None

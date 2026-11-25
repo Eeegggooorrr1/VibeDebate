@@ -60,7 +60,12 @@ test("suggestion acceptance and analysis states on desktop and mobile", async ({
   });
   let status = "running",
     suggestionCalls = 0,
-    createCalls = 0;
+    createCalls = 0,
+    analysisReads = 0;
+  let deliverAnalysis: () => void = () => {};
+  const analysisCompleted = new Promise<void>((resolve) => {
+    deliverAnalysis = resolve;
+  });
   const result = {
     message_id: "m2",
     status: "completed",
@@ -160,7 +165,18 @@ test("suggestion acceptance and analysis states on desktop and mobile", async ({
       status = "completed";
       return route.fulfill({ json: result });
     }
+    if (path.endsWith("/analysis-events")) {
+      if (path.endsWith("/c1/analysis-events") && status === "running") {
+        await analysisCompleted;
+        return route.fulfill({
+          contentType: "text/event-stream",
+          body: 'event: ready\ndata: {}\n\nevent: analysis_ready\ndata: {"message_id":"m2"}\n\n',
+        });
+      }
+      return route.fulfill({ status: 404 });
+    }
     if (path.endsWith("/analyses")) {
+      analysisReads++;
       const ids = new URL(route.request().url()).searchParams.getAll(
         "message_ids",
       );
@@ -338,7 +354,9 @@ test("suggestion acceptance and analysis states on desktop and mobile", async ({
     page.getByRole("button", { name: "Перейти к сообщению оппонента" }),
   ).toBeVisible();
 
+  expect(analysisReads).toBe(1);
   status = "completed";
+  deliverAnalysis();
   await expect(
     page.locator(".analysis-preview").getByText("42.5 / 100", { exact: true }),
   ).toBeVisible();

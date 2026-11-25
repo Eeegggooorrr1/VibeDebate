@@ -1,18 +1,25 @@
-import { request, ApiError } from "./http";
+import { request, ApiError, weeklyLimitMessage } from "./http";
 import { accessToken, endSession } from "../auth/session";
 import { environment } from "../config/environment";
 import type { Message, MessageAnalysis } from "./debate-contracts";
 
-export async function fetchAnalyses(chatId: string, messageIds: string[]) {
+export async function fetchAnalyses(
+  chatId: string,
+  messageIds: string[],
+  signal?: AbortSignal,
+  fresh = false,
+) {
   const results: MessageAnalysis[] = [];
   const unique = [...new Set(messageIds)];
   for (let offset = 0; offset < unique.length; offset += 100) {
     const params = new URLSearchParams();
     for (const id of unique.slice(offset, offset + 100))
       params.append("message_ids", id);
+    if (fresh) params.set("fresh", "true");
     results.push(
       ...(await request<MessageAnalysis[]>(
         `/chats/${chatId}/analyses?${params}`,
+        { signal },
       )),
     );
   }
@@ -57,6 +64,7 @@ export const failure = (e: unknown) => {
           context_limit_exceeded:
             "Контекст чата заполнен. Создайте новую подтему.",
           ai_timeout: "Оппонент не ответил вовремя. Попробуйте позже.",
+          usage_limit_reached: weeklyLimitMessage,
         } as Record<string, string>
       )[e.code] || e.message
     );
@@ -100,6 +108,36 @@ export async function readEvents(
   } finally {
     reader.releaseLock();
   }
+}
+export async function watchAnalysisEvents(
+  chatId: string,
+  signal: AbortSignal,
+  onReady: () => void,
+  onAnalysis: (messageId: string) => void,
+) {
+  const token = await accessToken();
+  const response = await fetch(
+    `${environment.apiBaseUrl}/chats/${chatId}/analysis-events`,
+    {
+      signal,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "text/event-stream",
+      },
+    },
+  );
+  if (response.status === 401) endSession();
+  if (!response.ok || !response.body)
+    throw new ApiError(
+      response.status,
+      "analysis_events_unavailable",
+      "Уведомления об анализе недоступны.",
+    );
+  await readEvents(response.body, (name, data) => {
+    if (name === "ready") onReady();
+    else if (name === "analysis_ready" && typeof data.message_id === "string")
+      onAnalysis(data.message_id);
+  });
 }
 export async function sendTurn(
   chat: string,

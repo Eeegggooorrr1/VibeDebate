@@ -1,4 +1,3 @@
-import asyncio
 from collections.abc import AsyncIterator
 
 from dishka import Scope, provide
@@ -13,6 +12,7 @@ from vibedebate.ai.prompts.references import ReplyReferenceRenderer
 from vibedebate.ai.summary.builder import ChatContextBuilder
 from vibedebate.ai.summary.policy import ContextCompressionPolicy
 from vibedebate.ai.usage.context import AIUsageContext
+from vibedebate.core.config.analysis_worker import AnalysisWorkerSettings
 from vibedebate.repositories.analysis_evidence import AnalysisEvidenceRepository
 from vibedebate.repositories.cached import ReadCache
 from vibedebate.repositories.chat_reads import (
@@ -23,16 +23,25 @@ from vibedebate.repositories.chat_reads import (
 from vibedebate.repositories.context_summary import ChatContextSummaryRepository
 from vibedebate.repositories.turn_context import TurnContextRepositoryFactory
 from vibedebate.services.debate.analysis import AnalysisService
+from vibedebate.services.debate.analysis_events import AnalysisEvents
 from vibedebate.services.debate.analysis_grounding import AnalysisGroundingService
 from vibedebate.services.debate.compression import ContextCompressionService
 from vibedebate.services.debate.exercises import ExerciseService
 from vibedebate.services.debate.progression import ChatProgressPolicy
 from vibedebate.services.debate.service import DebateService
+from vibedebate.services.usage import UsageQuota
 
 from .ai import AIProviderRegistry
 
 
 class DebateProvider(AIProviderRegistry):
+    usage_quota = provide(UsageQuota, scope=Scope.APP)
+
+    @provide(scope=Scope.APP)
+    def analysis_settings_worker(self) -> AnalysisWorkerSettings:
+        return AnalysisWorkerSettings()
+
+    analysis_events = provide(AnalysisEvents, scope=Scope.APP)
     evidence_policy = provide(AnalysisEvidencePolicy, scope=Scope.APP)
     evidence_renderer = provide(AnalysisEvidenceRenderer, scope=Scope.APP)
     evidence_repository = provide(AnalysisEvidenceRepository, scope=Scope.APP)
@@ -67,6 +76,8 @@ class DebateProvider(AIProviderRegistry):
         references: ReplyReferenceRenderer,
         compression: ContextCompressionService,
         grounding: AnalysisGroundingService,
+        settings: AnalysisWorkerSettings,
+        quota: UsageQuota,
     ) -> AsyncIterator[AnalysisService]:
         service = AnalysisService(
             factory,
@@ -77,7 +88,10 @@ class DebateProvider(AIProviderRegistry):
             references,
             compression,
             grounding,
+            settings,
+            quota,
         )
-        service.recovery_task = asyncio.create_task(service.recover())
-        yield service
-        await service.close()
+        try:
+            yield service
+        finally:
+            await service.close()

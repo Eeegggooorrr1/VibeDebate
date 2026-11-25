@@ -20,9 +20,14 @@ from vibedebate.repositories.admin_activity import AdminActivityRepository
 from vibedebate.repositories.admin_usage import AdminUsageRepository
 from vibedebate.repositories.admin_users import AdminUserRepository
 from vibedebate.services.admin_analytics import AdminAnalyticsService
+from vibedebate.repositories.usage import UsageRepository
+from vibedebate.services.usage import UsageService
 
 
 class ApplicationProvider(Provider):
+    usage_repository = provide(UsageRepository, scope=Scope.REQUEST)
+    usage = provide(UsageService, scope=Scope.REQUEST)
+
     @provide(scope=Scope.APP)
     def admin_analytics_settings(self) -> AdminAnalyticsSettings:
         return AdminAnalyticsSettings()

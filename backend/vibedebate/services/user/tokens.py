@@ -143,5 +143,6 @@ class TokenVerifier:
             name[:255] if isinstance(name, str) else None,
             frozenset(Role(role) for role in roles if role in Role),
             blocked,
+            expires_at=int(claims["exp"]),
         )
 

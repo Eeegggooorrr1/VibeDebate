@@ -12,6 +12,7 @@ from vibedebate.ai.exercises.policy import ExercisePolicy
 from vibedebate.ai.exercises.service import ExerciseGenerator
 from vibedebate.ai.usage.context import AIUsageContext
 from vibedebate.repositories.debate import DebateRepository
+from vibedebate.repositories.usage import UsageRepository
 from vibedebate.schemas.internal.user import CurrentUser
 from vibedebate.services.debate.exceptions import (
     ExerciseCheckedLocallyError,
@@ -46,6 +47,7 @@ class ExerciseService:
             repo = DebateRepository(session)
             message = await repo.message(message_id)
             chat = await repo.message_chat(message_id)
+            await self.service.quota.require(UsageRepository(session), chat.user_id)
             previous = await repo.previous_assistant_message(
                 chat.id, message.sequence_no
             )

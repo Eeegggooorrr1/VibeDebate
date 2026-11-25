@@ -21,6 +21,8 @@ from vibedebate.ai.prompts.references import ReplyReferenceRenderer
 from vibedebate.ai.providers.dto import AIMessage
 from vibedebate.ai.providers.exceptions import AIError, AIInvalidResponseError
 from vibedebate.ai.usage.context import AIUsageContext
+from vibedebate.repositories.usage import UsageRepository
+from vibedebate.services.usage import UsageQuota
 from vibedebate.core.db import transaction
 from vibedebate.core.exceptions import AppError
 from vibedebate.models.debate import Debate, DebateChat, ChatMessage
@@ -69,6 +71,7 @@ class DebateService:
     progression: ChatProgressPolicy
     reads: ChatReadRepository
     context_repositories: TurnContextRepositoryFactory
+    quota: UsageQuota
 
     async def archive_debate(self, current: CurrentUser, debate_id: UUID) -> None:
         async with transaction(self.factory) as session:
@@ -162,6 +165,7 @@ class DebateService:
             )
 
             persona_id = persona.id
+            await self.quota.require(UsageRepository(session), user_id)
 
         with self.usage.scope(user_id, "debate_plan"):
             plan, _ = await self.intelligence.plan(
@@ -227,6 +231,7 @@ class DebateService:
             )
 
             persona_id = persona.id
+            await self.quota.require(UsageRepository(session), debate.user_id)
             context = self._context(debate) | {
                 "title": request.title,
                 "description": request.description,
@@ -265,6 +270,7 @@ class DebateService:
             if debate.status != "active":
                 raise DebateInactiveError()
 
+            await self.quota.require(UsageRepository(session), debate.user_id)
             persona = await repo.persona(
                 request.opponent_persona_id, request.difficulty
             )
@@ -321,17 +327,23 @@ class DebateService:
         )
 
     async def analyses_batch(
-        self, current: CurrentUser, chat_id: UUID, message_ids: list[UUID]
+        self,
+        current: CurrentUser,
+        chat_id: UUID,
+        message_ids: list[UUID],
+        *,
+        fresh: bool = False,
     ):
         async with transaction(self.factory) as session:
             user_id = await self._user(session, current)
 
         await self.reads.analyzable_ids(user_id, chat_id, message_ids)
-        results = await self.reads.analysis_batch(message_ids)
-        for result in results:
-            if result.status == "pending":
-                self.analyses.start(result.message_id)
-        return results
+        return await self.reads.analysis_batch(message_ids, fresh=fresh)
+
+    async def authorize_chat(self, current: CurrentUser, chat_id: UUID) -> None:
+        async with transaction(self.factory) as session:
+            user_id = await self._user(session, current)
+        await self.reads.access_chat(user_id, chat_id)
 
     async def prepare_turn(
         self,
@@ -371,6 +383,7 @@ class DebateService:
             if replay:
                 return snapshot
 
+            await self.quota.require(UsageRepository(session), chat.user_id)
             await AnalysisRepository(session).create(user.id)
 
             snapshot = await self._complete_turn_context(

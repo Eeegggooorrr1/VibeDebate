@@ -73,7 +73,10 @@ class ChatReadRepository(Protocol):
         self, user_id: UUID, message_id: UUID
     ) -> MessageAnalysisResponse: ...
     async def analysis_batch(
-        self, message_ids: list[UUID]
+        self,
+        message_ids: list[UUID],
+        *,
+        fresh: bool = False,
     ) -> list[MessageAnalysisResponse]: ...
     async def analyzable_ids(
         self, user_id: UUID, chat_id: UUID, ids: list[UUID]
@@ -159,7 +162,7 @@ class PostgresChatReadRepository:
         await self.access_message(user_id, message_id)
         return (await self.analysis_batch([message_id]))[0]
 
-    async def analysis_batch(self, message_ids: list[UUID]):
+    async def analysis_batch(self, message_ids: list[UUID], *, fresh: bool = False):
         if not message_ids:
             return []
 
@@ -292,7 +295,9 @@ class CachedChatReadRepository:
         await self.source.access_message(user_id, message_id)
         return (await self.analysis_batch([message_id]))[0]
 
-    async def analysis_batch(self, message_ids):
+    async def analysis_batch(self, message_ids, *, fresh: bool = False):
+        if fresh:
+            return await self.source.analysis_batch(message_ids)
         # One generation lookup and one MGET for the entire batch, not N Redis trips.
         adapter = TypeAdapter(MessageAnalysisResponse)
         tags = [f"analysis:{mid}" for mid in message_ids]

@@ -1,0 +1,184 @@
+.usage-panel {
+  display: grid;
+  gap: 24px;
+  padding: clamp(16px, 4vw, 24px);
+  min-width: 0;
+}
+
+.usage-heading,
+.usage-week-label,
+.usage-chart-heading,
+.usage-axis,
+.usage-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.usage-heading h2,
+.usage-chart-heading h3,
+.usage-week p,
+.usage-actions p {
+  margin: 0;
+}
+
+.usage-heading h2 {
+  font-size: 20px;
+  font-weight: 550;
+}
+
+.usage-plan {
+  color: var(--color-muted);
+  font-size: 13px;
+}
+
+.usage-plan--pro,
+.usage-week-label strong {
+  color: var(--color-accent);
+}
+
+.usage-week {
+  display: grid;
+  gap: 8px;
+}
+
+.usage-week progress {
+  appearance: none;
+  width: 100%;
+  height: 10px;
+  color: var(--color-accent);
+  background: var(--color-ground);
+  border: 0;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.usage-week progress::-webkit-progress-bar {
+  background: var(--color-ground);
+}
+.usage-week progress::-webkit-progress-value {
+  background: var(--color-accent);
+}
+.usage-week progress::-moz-progress-bar {
+  background: var(--color-accent);
+}
+
+.usage-chart {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding-top: 18px;
+  border-top: 1px solid var(--color-rule);
+}
+
+.usage-chart-heading h3 {
+  font-size: 16px;
+  font-weight: 550;
+}
+
+.usage-period {
+  display: flex;
+  gap: 4px;
+}
+
+.usage-period button {
+  padding: 8px 12px;
+  min-height: 36px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-muted);
+  cursor: pointer;
+}
+
+.usage-period button[aria-pressed="true"],
+.usage-period button:hover {
+  border-color: var(--color-rule);
+  color: var(--color-ink);
+  background: var(--color-ground);
+}
+
+.usage-chart-detail {
+  margin: 0;
+}
+
+.usage-chart-scroll {
+  overflow-x: auto;
+  scrollbar-color: var(--color-accent) var(--color-ground);
+}
+
+.usage-chart-series {
+  min-width: calc(26px * var(--bar-count) - 2px);
+}
+
+.usage-bars {
+  display: grid;
+  grid-template-columns: repeat(var(--bar-count), minmax(24px, 1fr));
+  gap: 2px;
+  height: 106px;
+}
+
+.usage-bar {
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  padding: 3px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.usage-bar span {
+  width: 100%;
+  height: max(2px, var(--bar-height));
+  border-radius: 4px 4px 1px 1px;
+  background: color-mix(in srgb, var(--color-accent) 68%, var(--color-ground));
+}
+
+.usage-bar:hover span,
+.usage-bar[aria-pressed="true"] span {
+  background: var(--color-accent);
+}
+.usage-bar:focus-visible {
+  outline-offset: -2px;
+}
+
+.usage-axis,
+.usage-chart-detail,
+.usage-week p,
+.usage-actions p {
+  font-size: 13px;
+}
+.usage-axis {
+  color: var(--color-muted);
+}
+.usage-actions {
+  justify-content: flex-end;
+}
+.usage-actions p {
+  margin-right: auto;
+}
+
+.usage-text-button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.main-nav .usage-upgrade {
+  align-self: center;
+  min-height: 36px;
+  padding: 7px 14px;
+  color: var(--color-ink);
+  font-size: inherit;
+}
+
+.main-nav:has(.usage-upgrade) {
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: 4px;
+}

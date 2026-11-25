@@ -2,8 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, timedelta, timezone
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -13,15 +12,18 @@ from vibedebate.ai.prompts.references import ReplyReferenceRenderer
 from vibedebate.ai.providers.dto import AIMessage
 from vibedebate.ai.usage.context import AIUsageContext
 from vibedebate.core.db import transaction
+from vibedebate.core.config.analysis_worker import AnalysisWorkerSettings
 from vibedebate.models.analysis import MessageAnalysis, AnalysisIssue
 from vibedebate.repositories.analysis import AnalysisRepository
 from vibedebate.repositories.chat_reads import ChatReadRepository, analysis_response
 from vibedebate.repositories.debate import DebateRepository
+from vibedebate.repositories.usage import UsageRepository
 from vibedebate.schemas.internal.analysis import AnalysisContext
 from vibedebate.services.debate.analysis_grounding import AnalysisGroundingService
 from vibedebate.services.debate.compression import ContextCompressionService
 from vibedebate.services.debate.exceptions import MessageNotAnalyzableError
 from vibedebate.services.debate.progression import ChatProgressPolicy, ProgressState
+from vibedebate.services.usage import UsageQuota
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +39,8 @@ class AnalysisService:
         references: ReplyReferenceRenderer,
         compression: ContextCompressionService,
         grounding: AnalysisGroundingService,
+        settings: AnalysisWorkerSettings,
+        quota: UsageQuota,
     ):
         self.factory, self.analyzer = factory, analyzer
         self.progression, self.reads = progression, reads
@@ -44,15 +48,16 @@ class AnalysisService:
         self.references = references
         self.compression = compression
         self.grounding = grounding
+        self.settings = settings
+        self.quota = quota
         self.tasks: dict[UUID, asyncio.Task] = {}
-        self.recovery_task: asyncio.Task | None = None
 
     def start(
         self,
         message_id: UUID,
         context: AnalysisContext | None = None,
     ):
-        if message_id not in self.tasks:
+        if message_id not in self.tasks and len(self.tasks) < self.settings.concurrency:
             task = asyncio.create_task(self._run(message_id, context))
             self.tasks[message_id] = task
             task.add_done_callback(lambda _: self.tasks.pop(message_id, None))
@@ -61,9 +66,6 @@ class AnalysisService:
         self,
     ):
         tasks = list(self.tasks.values())
-        if self.recovery_task:
-            tasks.append(self.recovery_task)
-
         for task in tasks:
             task.cancel()
 
@@ -78,8 +80,6 @@ class AnalysisService:
     ):
         if not retry:
             result = await self.reads.analysis(user_id, message_id)
-            if result.status == "pending":
-                self.start(message_id)
             return result.model_dump(mode="json")
 
         async with transaction(self.factory) as session:
@@ -91,9 +91,15 @@ class AnalysisService:
                 raise MessageNotAnalyzableError()
 
             await debates.chat(message.chat_id, user_id, lock=True)
-            analysis = await analyses.get_or_create(message_id)
+            analysis = await analyses.lock(message_id)
 
-            self._reset_analysis(analysis, retry)
+            if analysis is None:
+                await self.quota.require(UsageRepository(session), user_id)
+                analysis = await analyses.create(message_id)
+            elif analysis.analysis_status == "failed":
+                await self.quota.require(UsageRepository(session), user_id)
+                analysis.analysis_status = "pending"
+                analysis.completed_at = None
             issues = await analyses.issues(analysis.id)
 
             result = self._analysis_response(message_id, analysis, issues)
@@ -106,11 +112,18 @@ class AnalysisService:
     async def recover(self) -> None:
         while True:
             try:
-                async with transaction(self.factory) as session:
-                    await AnalysisRepository(session).recover_stale()
+                capacity = self.settings.concurrency - len(self.tasks)
+                if capacity:
+                    async with self.factory() as session:
+                        messages = await AnalysisRepository(session).recoverable(
+                            self.settings.pending_grace_seconds,
+                            self.settings.concurrency,
+                        )
+                    for message_id in messages:
+                        self.start(message_id)
             except Exception:
                 logger.warning("Analysis recovery failed", exc_info=True)
-            await asyncio.sleep(60)
+            await asyncio.sleep(self.settings.scan_seconds)
 
     async def _run(
         self,
@@ -118,41 +131,70 @@ class AnalysisService:
         context: AnalysisContext | None = None,
     ) -> None:
         analysis_id = None
+        token = uuid4()
 
         try:
             async with transaction(self.factory) as session:
-                analysis_id = await AnalysisRepository(session).claim(message_id)
+                analysis_id = await AnalysisRepository(session).claim(
+                    message_id, token, self.settings.lease_seconds
+                )
 
                 if analysis_id is None:
                     return
 
-            if context is None:
-                context = await self._analysis_context(message_id)
-            messages, owner, debate_id, chat_id = context
-
-            with self.usage.scope(
-                owner,
-                "message_analysis",
-                debate_id=debate_id,
-                chat_id=chat_id,
-                message_id=message_id,
-            ):
-                result = await self.analyzer.analyze(messages)
-
-            await self._save_analysis(analysis_id, message_id, result)
+            async with asyncio.TaskGroup() as group:
+                finished = asyncio.Event()
+                group.create_task(self._renew(analysis_id, token, finished))
+                try:
+                    if context is None:
+                        context = await self._analysis_context(message_id)
+                    messages, owner, debate_id, chat_id = context
+                    with self.usage.scope(
+                        owner,
+                        "message_analysis",
+                        debate_id=debate_id,
+                        chat_id=chat_id,
+                        message_id=message_id,
+                    ):
+                        result = await self.analyzer.analyze(messages)
+                    await self._save_analysis(analysis_id, message_id, result, token)
+                finally:
+                    finished.set()
         except (Exception, asyncio.CancelledError) as exc:
             if not isinstance(exc, asyncio.CancelledError):
                 logger.warning("Message analysis failed: %s", type(exc).__name__)
 
             if analysis_id:
-                await asyncio.shield(self._failed(analysis_id))
+                try:
+                    await asyncio.shield(
+                        self._stop(
+                            analysis_id,
+                            token,
+                            retry=isinstance(exc, asyncio.CancelledError),
+                        )
+                    )
+                except Exception:
+                    logger.warning("Could not release analysis lease", exc_info=True)
 
-    async def _failed(
-        self,
-        analysis_id: UUID,
+    async def _renew(
+        self, analysis_id: UUID, token: UUID, finished: asyncio.Event
     ) -> None:
+        while not finished.is_set():
+            try:
+                await asyncio.wait_for(finished.wait(), self.settings.renew_seconds)
+                return
+            except TimeoutError:
+                pass
+            async with transaction(self.factory) as session:
+                renewed = await AnalysisRepository(session).renew(
+                    analysis_id, token, self.settings.lease_seconds
+                )
+            if not renewed and not finished.is_set():
+                raise RuntimeError("Analysis lease was reassigned")
+
+    async def _stop(self, analysis_id: UUID, token: UUID, *, retry: bool) -> None:
         async with transaction(self.factory) as session:
-            await AnalysisRepository(session).fail(analysis_id)
+            await AnalysisRepository(session).stop(analysis_id, token, retry=retry)
 
     @staticmethod
     def _analysis_response(
@@ -161,21 +203,6 @@ class AnalysisService:
         issues: list[AnalysisIssue],
     ) -> dict:
         return analysis_response(message_id, analysis, issues).model_dump(mode="json")
-
-    @staticmethod
-    def _reset_analysis(
-        analysis: MessageAnalysis,
-        retry: bool,
-    ) -> None:
-        if (
-            analysis.analysis_status == "running"
-            and analysis.started_at
-            and analysis.started_at < datetime.now(timezone.utc) - timedelta(minutes=10)
-        ):
-            analysis.analysis_status = "failed"
-
-        if retry and analysis.analysis_status == "failed":
-            analysis.analysis_status, analysis.completed_at = "pending", None
 
     async def _analysis_context(
         self,
@@ -238,11 +265,13 @@ class AnalysisService:
         analysis_id: UUID,
         message_id: UUID,
         result: AnalysisResult,
+        token: UUID | None = None,
     ) -> None:
         async with transaction(self.factory) as session:
             chat = await AnalysisRepository(session).complete(
                 analysis_id,
                 message_id,
+                token=token,
                 values={
                     "is_substantive": result.is_substantive,
                     "overall_score": result.overall_score,

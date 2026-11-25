@@ -6,11 +6,23 @@ import { watch } from "vue";
 import { useSession } from "./auth/session";
 
 import { useProfile } from "./features/profile/useProfile";
+import { useUsage } from "./features/profile/useUsage";
+import AppButton from "./components/ui/AppButton.vue";
 
 const router = useRouter();
 
 const { authenticated } = useSession();
 const { profile } = useProfile();
+const { free, saving, error: usageError, setOwner, change } = useUsage();
+
+watch(
+  () =>
+    authenticated.value && profile.value?.onboardingCompleted
+      ? profile.value.id
+      : undefined,
+  setOwner,
+  { immediate: true },
+);
 
 watch(authenticated, (value) => {
   if (!value) {
@@ -38,8 +50,22 @@ watch(authenticated, (value) => {
         <RouterLink v-if="profile?.roles?.includes('admin')" to="/admin"
           >Мониторинг</RouterLink
         >
+        <AppButton
+          v-if="free"
+          class="usage-upgrade"
+          :busy="saving"
+          @click="change(true)"
+          >Подключить Pro</AppButton
+        >
       </nav>
     </header>
+    <p
+      v-if="free && usageError && router.currentRoute.value.name !== 'profile'"
+      class="error-message"
+      role="alert"
+    >
+      {{ usageError }}
+    </p>
 
     <RouterView v-slot="{ Component }"
       ><Transition name="page" mode="out-in"

@@ -21,6 +21,12 @@ class MessageAnalysis(Entity, Base):
     __tablename__ = "message_analyses"
     __table_args__ = (
         Index(
+            "ix_message_analyses_recoverable",
+            "created_at",
+            "id",
+            postgresql_where=text("analysis_status IN ('pending','running')"),
+        ),
+        Index(
             "ix_message_analyses_running_started_at",
             "started_at",
             postgresql_where=text("analysis_status = 'running'"),
@@ -47,6 +53,8 @@ class MessageAnalysis(Entity, Base):
         JSONB, default=list, server_default="[]"
     )
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    claim_token: Mapped[UUID | None]
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     next_step: Mapped[str | None] = mapped_column(Text)
     analysis_status: Mapped[str] = mapped_column(String(16))
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

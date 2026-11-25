@@ -6,6 +6,7 @@ import LiquidDisclosure from "../components/ui/LiquidDisclosure.vue";
 import GlassPanel from "../components/ui/GlassPanel.vue";
 import AppButton from "../components/ui/AppButton.vue";
 import ProfileForm from "../features/profile/ProfileForm.vue";
+import UsagePanel from "../features/profile/UsagePanel.vue";
 import { useProfile } from "../features/profile/useProfile";
 import { useSession } from "../auth/session";
 import { levels, difficulties } from "../features/profile/options";
@@ -97,6 +98,7 @@ async function retry() {
               </p>
             </div></GlassPanel
           >
+          <UsagePanel />
           <LiquidDisclosure
             title="Интересы"
             :summary="String(interests.length)"

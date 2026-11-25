@@ -22,6 +22,8 @@ from vibedebate.ai.providers.dto import AIMessage, AIGenerationOptions
 from vibedebate.ai.usage.config import UsageSettings
 from vibedebate.ai.usage.context import AIUsageContext
 from vibedebate.ai.usage.provider import LoggedAIProvider
+from vibedebate.core.config.analysis_worker import AnalysisWorkerSettings
+from vibedebate.services.usage import UsageQuota
 
 
 def test_original_numeric_conditions_are_preserved_without_rewriting_or_losing_latest_answer():
@@ -208,6 +210,8 @@ async def test_analyzer_uses_summary_only_for_retrieval_not_as_evaluated_evidenc
         ReplyReferenceRenderer(prompts.settings, prompts),
         compression,
         grounding,
+        AnalysisWorkerSettings(),
+        UsageQuota(),
     )
     context = await service._analysis_context(message.id)
     assert context.messages[-1].content == "Actual argument"
