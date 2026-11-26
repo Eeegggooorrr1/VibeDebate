@@ -10,18 +10,22 @@ from vibedebate.models.debate import ChatMessage, Debate, DebateChat
 from vibedebate.schemas.internal.automatic import AutomaticTopic, PracticeSample
 
 
+def recent_debates(user_id: UUID, limit: int):
+    return (
+        select(Debate.id, Debate.topic_id)
+        .where(Debate.user_id == user_id)
+        .order_by(Debate.created_at.desc(), Debate.id)
+        .limit(limit)
+        .subquery()
+    )
+
+
 @dataclass
 class AutomaticDebateRepository:
     session: AsyncSession
 
     async def practice(self, user_id: UUID, limit: int) -> list[PracticeSample]:
-        recent = (
-            select(Debate.id, Debate.topic_id)
-            .where(Debate.user_id == user_id)
-            .order_by(Debate.created_at.desc(), Debate.id)
-            .limit(limit)
-            .subquery()
-        )
+        recent = recent_debates(user_id, limit)
         rows = await self.session.execute(
             select(
                 recent.c.id,
@@ -36,6 +40,8 @@ class AutomaticDebateRepository:
             .join(ChatMessage, ChatMessage.chat_id == DebateChat.id)
             .join(MessageAnalysis, MessageAnalysis.message_id == ChatMessage.id)
             .where(
+                ChatMessage.role == "user",
+                ChatMessage.generation_status == "completed",
                 MessageAnalysis.analysis_status == "completed",
                 MessageAnalysis.is_substantive.is_(True),
                 MessageAnalysis.overall_score.is_not(None),

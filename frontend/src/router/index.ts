@@ -2,10 +2,10 @@ import { createRouter, createWebHistory } from "vue-router";
 import { useSession } from "../auth/session";
 import { useProfile } from "../features/profile/useProfile";
 import DashboardPage from "../pages/DashboardPage.vue";
-import NewDebatePage from "../pages/NewDebatePage.vue";
-import DebatePage from "../pages/DebatePage.vue";
 import WelcomePage from "../pages/WelcomePage.vue";
-import ProfilePage from "../pages/ProfilePage.vue";
+
+const debatePage = () => import("../pages/DebatePage.vue");
+const profilePage = () => import("../pages/ProfilePage.vue");
 
 export function makeRouter() {
   const router = createRouter({
@@ -22,25 +22,25 @@ export function makeRouter() {
       {
         path: "/debates/new",
         name: "new-debate",
-        component: NewDebatePage,
+        component: () => import("../pages/NewDebatePage.vue"),
         meta: { authenticated: true },
       },
       {
         path: "/debates/:id/chats/:chatId?",
         name: "debate-chat",
-        component: DebatePage,
+        component: debatePage,
         meta: { authenticated: true },
       },
       {
         path: "/debates/:id",
         name: "debate-workspace",
-        component: DebatePage,
+        component: debatePage,
         meta: { authenticated: true },
       },
       {
         path: "/onboarding",
         name: "onboarding",
-        component: ProfilePage,
+        component: profilePage,
         props: { onboarding: true },
         meta: { authenticated: true },
       },
@@ -53,7 +53,7 @@ export function makeRouter() {
       {
         path: "/profile",
         name: "profile",
-        component: ProfilePage,
+        component: profilePage,
         meta: { authenticated: true },
       },
       { path: "/:pathMatch(.*)*", redirect: "/" },

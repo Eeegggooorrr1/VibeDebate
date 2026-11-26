@@ -15,7 +15,10 @@ from vibedebate.ai.summary.policy import ContextCompressionPolicy
 from vibedebate.ai.usage.context import AIUsageContext
 from vibedebate.core.config.analysis_worker import AnalysisWorkerSettings
 from vibedebate.core.config.automatic import AutomaticDebateSettings
+from vibedebate.core.config.skills import SkillsSettings
 from vibedebate.repositories.analysis_evidence import AnalysisEvidenceRepository
+from vibedebate.repositories.automatic import AutomaticDebateRepository
+from vibedebate.repositories.skills import SkillsRepository
 from vibedebate.repositories.cached import ReadCache
 from vibedebate.repositories.chat_reads import (
     ChatReadRepository,
@@ -38,6 +41,7 @@ from vibedebate.services.debate.exercises import ExerciseService
 from vibedebate.services.debate.progression import ChatProgressPolicy
 from vibedebate.services.debate.service import DebateService
 from vibedebate.services.usage import UsageQuota
+from vibedebate.services.user.skills import UserSkillsService
 
 from .ai import AIProviderRegistry
 
@@ -52,6 +56,14 @@ class DebateProvider(AIProviderRegistry):
     difficulty_policy = provide(AutomaticDifficultyPolicy, scope=Scope.APP)
     automatic_intelligence = provide(AutomaticDebateIntelligence, scope=Scope.APP)
     automatic = provide(AutomaticDebateService, scope=Scope.REQUEST)
+
+    @provide(scope=Scope.APP)
+    def skills_settings(self) -> SkillsSettings:
+        return SkillsSettings()
+
+    automatic_repository = provide(AutomaticDebateRepository, scope=Scope.REQUEST)
+    skills_repository = provide(SkillsRepository, scope=Scope.REQUEST)
+    skills = provide(UserSkillsService, scope=Scope.REQUEST)
 
     usage_quota = provide(UsageQuota, scope=Scope.APP)
 

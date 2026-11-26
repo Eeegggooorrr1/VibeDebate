@@ -2,12 +2,14 @@
 import { onMounted } from "vue";
 import AutomaticDebateCard from "../../components/debates/AutomaticDebateCard.vue";
 import AppButton from "../../components/ui/AppButton.vue";
+import GlassPanel from "../../components/ui/GlassPanel.vue";
 import { difficultyLabel } from "./personas";
 import { useAutomaticDebates } from "./useAutomaticDebates";
 import "../../styles/features/automatic-debates.css";
 
+const props = defineProps<{ category?: string }>();
 const { options, difficulty, loading, creating, error, load, start } =
-  useAutomaticDebates();
+  useAutomaticDebates(props.category);
 onMounted(load);
 </script>
 
@@ -17,7 +19,7 @@ onMounted(load);
     aria-labelledby="automatic-heading"
     :aria-busy="loading || Boolean(creating)"
   >
-    <header class="automatic-toolbar">
+    <GlassPanel as="header" class="automatic-toolbar">
       <div>
         <h2 id="automatic-heading">Выберите тему</h2>
         <p v-if="difficulty !== undefined" class="muted">
@@ -33,7 +35,7 @@ onMounted(load);
       >
         {{ options.length ? "Другие темы" : "Подобрать темы" }}
       </AppButton>
-    </header>
+    </GlassPanel>
     <p v-if="loading && !options.length" role="status" class="muted">
       Подбираем темы…
     </p>

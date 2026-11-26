@@ -83,14 +83,19 @@ class AutomaticTopicPolicy:
     practice: PracticePolicy
 
     def eligible(
-        self, topics: list[AutomaticTopic], excluded: set[UUID], recent: set[UUID]
+        self,
+        topics: list[AutomaticTopic],
+        excluded: set[UUID],
+        recent: set[UUID],
+        random: Random,
     ) -> list[AutomaticTopic]:
         without_previous = [topic for topic in topics if topic.id not in excluded]
-        pool = (
-            without_previous
-            if len(without_previous) >= self.settings.offer_count
-            else topics
-        )
+        needed = min(len(topics), self.settings.offer_count) - len(without_previous)
+        pool = without_previous
+        if needed > 0:
+            pool += random.sample(
+                [topic for topic in topics if topic.id in excluded], needed
+            )
         fresh = [topic for topic in pool if topic.id not in recent]
         return fresh if len(fresh) >= self.settings.offer_count else pool
 
@@ -116,6 +121,12 @@ class AutomaticTopicPolicy:
         used_categories = Counter()
         result = []
         remaining = list(topics)
+        preferred = [topic for topic in topics if topic.category_id in interests]
+        if preferred:
+            chosen = random.choice(preferred)
+            remaining.remove(chosen)
+            result.append(chosen)
+            used_categories[chosen.category_id] += 1
         while remaining and len(result) < self.settings.candidate_count:
             pools = [
                 (
@@ -158,3 +169,23 @@ class AutomaticTopicPolicy:
             used_categories[chosen.category_id] += 1
             remaining.remove(chosen)
         return result
+
+    def diverse_sample(
+        self, topics: list[AutomaticTopic], interests: set[UUID], random: Random
+    ) -> list[AutomaticTopic]:
+        remaining = list(topics)
+        used = set()
+        selected = []
+        for _ in range(self.settings.offer_count):
+            pool = [
+                topic for topic in remaining if topic.category_id not in used
+            ] or remaining
+            if not selected:
+                pool = [
+                    topic for topic in pool if topic.category_id in interests
+                ] or pool
+            chosen = random.choice(pool)
+            remaining.remove(chosen)
+            used.add(chosen.category_id)
+            selected.append(chosen)
+        return selected

@@ -4,7 +4,6 @@ import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/layout.css";
 import "./styles/features/debates.css";
-import "./styles/features/debate-analysis.css";
 import App from "./App.vue";
 import { initializeSession } from "./auth/session";
 import { makeRouter } from "./router";

@@ -1,25 +1,53 @@
-.debate-mode-switch {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
+.debate-mode-panel {
+  padding: clamp(18px, 5vw, 30px);
+}
+
+.debate-mode-panel h2 {
   margin-bottom: 18px;
+  font-size: 24px;
+  font-weight: 550;
 }
 
-.debate-mode-switch a {
-  display: inline-flex;
+.debate-mode-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.debate-mode-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  min-height: 44px;
-  padding: 8px 14px;
-  border-radius: 12px;
+  gap: 12px;
+  padding: 18px;
+  min-height: 112px;
+  border-radius: 16px;
   text-decoration: none;
-  color: var(--color-muted);
+  color: var(--color-ink);
   border: 1px solid var(--color-rule);
+  background: color-mix(in srgb, var(--color-ground) 58%, transparent);
+  transition:
+    border-color 180ms ease,
+    background-color 180ms ease;
 }
 
-.debate-mode-switch a[aria-current="page"] {
-  color: var(--color-ink);
+.debate-mode-option:hover {
   border-color: var(--color-accent);
   background: color-mix(in srgb, var(--color-action) 35%, transparent);
+}
+
+.debate-mode-option svg {
+  color: var(--color-accent);
+}
+.debate-mode-option strong {
+  display: block;
+  margin-bottom: 5px;
+  font-weight: 600;
+}
+.debate-mode-option span {
+  color: var(--color-muted);
+  font-size: 14px;
+  line-height: 1.5;
 }
 
 .automatic-debates,
@@ -51,6 +79,10 @@
   margin-bottom: 4px;
   font-size: 24px;
   font-weight: 550;
+}
+.automatic-toolbar {
+  padding: 18px clamp(16px, 4vw, 24px);
+  align-items: center;
 }
 
 .automatic-option {
@@ -91,6 +123,11 @@
   margin: 4px 0 0;
   line-height: 1.5;
 }
+.automatic-positions > div {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--color-ground) 68%, transparent);
+}
 
 .automatic-edit {
   border: 0;
@@ -114,6 +151,9 @@
 }
 
 @media (max-width: 600px) {
+  .debate-mode-options {
+    grid-template-columns: 1fr;
+  }
   .automatic-option {
     padding: 16px;
   }

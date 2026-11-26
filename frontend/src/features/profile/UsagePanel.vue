@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import AppButton from "../../components/ui/AppButton.vue";
-import GlassPanel from "../../components/ui/GlassPanel.vue";
+import LiquidDisclosure from "../../components/ui/LiquidDisclosure.vue";
 import { useUsage } from "./useUsage";
 import "../../styles/features/usage.css";
 
@@ -40,114 +40,119 @@ function dayLabel(day: string) {
 </script>
 
 <template>
-  <GlassPanel inset class="usage-panel" aria-labelledby="usage-heading">
-    <header class="usage-heading">
-      <h2 id="usage-heading">Подписка и расход</h2>
-      <span
-        v-if="report"
-        class="usage-plan"
-        :class="{ 'usage-plan--pro': report.plan === 'pro' }"
-        >{{ report.plan === "pro" ? "Pro" : "Free" }}</span
-      >
-    </header>
-    <p v-if="error" class="error-message" role="alert">
-      {{ error }}
-      <button class="usage-text-button" type="button" @click="load()">
-        Повторить
-      </button>
-    </p>
-    <p v-if="loading && !report" class="muted" role="status">
-      Загружаем расход…
-    </p>
-    <template v-if="report">
-      <div class="usage-week">
-        <div class="usage-week-label">
-          <label for="usage-weekly-progress">Недельный лимит</label>
-          <strong>{{ percent.format(report.weekly_percent) }}%</strong>
-        </div>
-        <progress
-          id="usage-weekly-progress"
-          max="100"
-          :value="report.weekly_percent"
-        />
-        <p class="muted">
-          Обновится {{ date.format(new Date(report.resets_at)) }}
-        </p>
-        <p v-if="report.limit_reached" class="error-message">
-          Недельный лимит исчерпан
-        </p>
-      </div>
-      <div class="usage-chart" :aria-busy="loading">
-        <div class="usage-chart-heading">
-          <h3>Расход по дням</h3>
-          <div class="usage-period" role="group" aria-label="Период расхода">
-            <button
-              type="button"
-              :aria-pressed="period === 'week'"
-              @click="load('week')"
-            >
-              Неделя
-            </button>
-            <button
-              type="button"
-              :aria-pressed="period === 'month'"
-              @click="load('month')"
-            >
-              Месяц
-            </button>
+  <LiquidDisclosure
+    title="Подписка и расход"
+    :summary="
+      report
+        ? `${report.plan === 'pro' ? 'Pro' : 'Free'} · ${percent.format(report.weekly_percent)}%`
+        : undefined
+    "
+  >
+    <section class="usage-panel" aria-label="Подписка и расход">
+      <p v-if="error" class="error-message" role="alert">
+        {{ error }}
+        <button class="usage-text-button" type="button" @click="load()">
+          Повторить
+        </button>
+      </p>
+      <p v-if="loading && !report" class="muted" role="status">
+        Загружаем расход…
+      </p>
+      <template v-if="report">
+        <div class="usage-week">
+          <div class="usage-week-label">
+            <label for="usage-weekly-progress">Недельный лимит</label>
+            <strong>{{ percent.format(report.weekly_percent) }}%</strong>
           </div>
+          <progress
+            id="usage-weekly-progress"
+            max="100"
+            :value="report.weekly_percent"
+          />
+          <p class="muted">
+            Обновится {{ date.format(new Date(report.resets_at)) }}
+          </p>
+          <p v-if="report.limit_reached" class="error-message">
+            Недельный лимит исчерпан
+          </p>
         </div>
-        <p class="usage-chart-detail muted" aria-live="polite">
-          {{
-            selectedDay
-              ? `${dayLabel(selectedDay.day)} · ${percent.format(selectedDay.percent)}% недельного лимита`
-              : days.some((day) => day.percent > 0)
-                ? "Доля недельного лимита"
-                : "За этот период расхода пока нет"
-          }}
-        </p>
-        <div class="usage-chart-scroll" :style="{ '--bar-count': days.length }">
-          <div class="usage-chart-series">
-            <div class="usage-bars" role="group" aria-label="Расход по дням">
+        <div class="usage-chart" :aria-busy="loading">
+          <div class="usage-chart-heading">
+            <h3>Расход по дням</h3>
+            <div class="usage-period" role="group" aria-label="Период расхода">
               <button
-                v-for="day in days"
-                :key="day.day"
                 type="button"
-                class="usage-bar"
-                :aria-label="`${dayLabel(day.day)}: ${percent.format(day.percent)}%`"
-                :aria-pressed="selected === day.day"
-                :title="`${dayLabel(day.day)} · ${percent.format(day.percent)}%`"
-                :style="{ '--bar-height': `${(100 * day.percent) / dayMax}%` }"
-                @click="selected = day.day"
+                :aria-pressed="period === 'week'"
+                @click="load('week')"
               >
-                <span aria-hidden="true" />
+                Неделя
+              </button>
+              <button
+                type="button"
+                :aria-pressed="period === 'month'"
+                @click="load('month')"
+              >
+                Месяц
               </button>
             </div>
-            <div class="usage-axis" aria-hidden="true">
-              <span v-if="firstDay">{{ dayLabel(firstDay.day) }}</span>
-              <span v-if="lastDay">{{ dayLabel(lastDay.day) }}</span>
+          </div>
+          <p class="usage-chart-detail muted" aria-live="polite">
+            {{
+              selectedDay
+                ? `${dayLabel(selectedDay.day)} · ${percent.format(selectedDay.percent)}% недельного лимита`
+                : days.some((day) => day.percent > 0)
+                  ? "Доля недельного лимита"
+                  : "За этот период расхода пока нет"
+            }}
+          </p>
+          <div
+            class="usage-chart-scroll"
+            :style="{ '--bar-count': days.length }"
+          >
+            <div class="usage-chart-series">
+              <div class="usage-bars" role="group" aria-label="Расход по дням">
+                <button
+                  v-for="day in days"
+                  :key="day.day"
+                  type="button"
+                  class="usage-bar"
+                  :aria-label="`${dayLabel(day.day)}: ${percent.format(day.percent)}%`"
+                  :aria-pressed="selected === day.day"
+                  :title="`${dayLabel(day.day)} · ${percent.format(day.percent)}%`"
+                  :style="{
+                    '--bar-height': `${(100 * day.percent) / dayMax}%`,
+                  }"
+                  @click="selected = day.day"
+                >
+                  <span aria-hidden="true" />
+                </button>
+              </div>
+              <div class="usage-axis" aria-hidden="true">
+                <span v-if="firstDay">{{ dayLabel(firstDay.day) }}</span>
+                <span v-if="lastDay">{{ dayLabel(lastDay.day) }}</span>
+              </div>
             </div>
           </div>
         </div>
-      </div>
-      <footer class="usage-actions">
-        <p v-if="report.expires_at" class="muted">
-          Pro до {{ date.format(new Date(report.expires_at)) }}
-        </p>
-        <AppButton
-          v-if="report.plan === 'free'"
-          :busy="saving"
-          @click="change(true)"
-          >Подключить Pro</AppButton
-        >
-        <AppButton
-          v-else
-          variant="secondary"
-          :busy="saving"
-          @click="change(false)"
-          >Перейти на Free</AppButton
-        >
-      </footer>
-    </template>
-  </GlassPanel>
+        <footer class="usage-actions">
+          <p v-if="report.expires_at" class="muted">
+            Pro до {{ date.format(new Date(report.expires_at)) }}
+          </p>
+          <AppButton
+            v-if="report.plan === 'free'"
+            :busy="saving"
+            @click="change(true)"
+            >Подключить Pro</AppButton
+          >
+          <AppButton
+            v-else
+            variant="secondary"
+            :busy="saving"
+            @click="change(false)"
+            >Перейти на Free</AppButton
+          >
+        </footer>
+      </template>
+    </section>
+  </LiquidDisclosure>
 </template>

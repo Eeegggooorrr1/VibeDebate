@@ -7,7 +7,7 @@ import {
 } from "../../api/automatic-debates";
 import { failure } from "../../api/debates";
 
-export function useAutomaticDebates() {
+export function useAutomaticDebates(category?: string) {
   const router = useRouter();
   const options = ref<BasicDebateOption[]>([]);
   const difficulty = ref<number>();
@@ -27,6 +27,7 @@ export function useAutomaticDebates() {
       const result = await draftBasicDebates(
         options.value.map((option) => option.topic_id),
         active.signal,
+        category,
       );
       if (!active.signal.aborted) {
         options.value = result.options;

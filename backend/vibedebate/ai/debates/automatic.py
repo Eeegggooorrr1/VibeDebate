@@ -25,11 +25,23 @@ class AutomaticDebateIntelligence:
             self.prompts.render_task("automatic", count=count),
             context,
         )
+        topics = {topic["topic_number"]: topic for topic in context["topics"]}
         numbers = {draft.topic_number for draft in drafts.options}
         if (
             len(drafts.options) != count
             or len(numbers) != count
-            or not numbers <= set(range(1, len(context["topics"]) + 1))
+            or not numbers <= topics.keys()
         ):
             raise AIInvalidResponseError("Invalid automatic debate selection")
+        chosen = [topics[number] for number in numbers]
+        if len({topic["category"] for topic in chosen}) < context["minimum_categories"]:
+            raise AIInvalidResponseError(
+                "Automatic selection needs more distinct categories"
+            )
+        if any(topic["preferred"] for topic in topics.values()) and not any(
+            topic["preferred"] for topic in chosen
+        ):
+            raise AIInvalidResponseError(
+                "Automatic selection is missing a preferred topic"
+            )
         return drafts.options

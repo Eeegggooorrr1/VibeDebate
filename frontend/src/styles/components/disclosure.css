@@ -1,9 +1,14 @@
 .liquid-disclosure {
   border-radius: 26px;
+  display: flow-root;
   overflow: hidden;
+  overflow: clip;
   background: var(--glass-inset);
   box-shadow: var(--inset-shadow);
-  transition: border-radius 400ms var(--ease-spring);
+  transition:
+    border-radius 400ms var(--ease-spring),
+    box-shadow 240ms ease,
+    background-color 240ms ease;
 }
 .liquid-disclosure--open {
   border-radius: 18px;
@@ -54,12 +59,6 @@
   transform: translateY(0);
   transition-duration: 210ms;
   transition-delay: 110ms;
-}
-.liquid-disclosure {
-  transition:
-    border-radius 400ms var(--ease-spring),
-    box-shadow 240ms ease,
-    background-color 240ms ease;
 }
 @media (hover: hover) {
   .liquid-disclosure:hover {

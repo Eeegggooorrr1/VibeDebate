@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 const debate = {
   id: "d1",
@@ -33,6 +33,35 @@ const history = [
     client_request_id: null,
   },
 ];
+
+async function expectStablePositions(page: Page) {
+  const trigger = page.getByRole("button", {
+    name: "Позиции сторон",
+    exact: true,
+  });
+  const conversation = page.locator(".conversation");
+  const history = page.locator(".message-list");
+  const before = await conversation.boundingBox();
+  const triggerTop = (await trigger.boundingBox())?.y;
+  const scrollTop = await history.evaluate((el) => el.scrollTop);
+
+  await trigger.click();
+  await expect(
+    page.getByText(debate.opponent_position, { exact: true }),
+  ).toBeVisible();
+  expect(await conversation.boundingBox()).toEqual(before);
+  expect((await trigger.boundingBox())?.y).toBe(triggerTop);
+  expect(await history.evaluate((el) => el.scrollTop)).toBe(scrollTop);
+  await page.screenshot({
+    path: `.impeccable/review/positions-${page.viewportSize()?.width}.png`,
+    animations: "disabled",
+  });
+
+  await trigger.click();
+  await expect(page.locator(".positions .disclosure-content")).toBeHidden();
+  expect(await conversation.boundingBox()).toEqual(before);
+  expect(await history.evaluate((el) => el.scrollTop)).toBe(scrollTop);
+}
 test("advanced debate creation, streaming and responsive workspace", async ({
   page,
 }) => {
@@ -177,6 +206,10 @@ test("advanced debate creation, streaming and responsive workspace", async ({
   });
   await page.goto("/debates");
   await page.getByRole("link", { name: "Новые дебаты" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Выберите режим" }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: /Продвинутый/ }).click();
   await page.getByRole("button", { name: "Продолжить", exact: true }).click();
   await expect(
     page.getByRole("textbox", { name: "Ваша позиция", exact: true }),
@@ -211,6 +244,7 @@ test("advanced debate creation, streaming and responsive workspace", async ({
     .getByRole("link", { name: debate.chats[0]!.title, exact: true })
     .click();
   await expect(page.locator(".message-rich strong")).toHaveText("Оценки");
+  await expect(page.locator("#message-m1")).toHaveCSS("animation-name", "none");
   await page.getByRole("button", { name: /^Ваш аргумент/ }).click();
   await page
     .getByLabel("Ваш аргумент", { exact: true })
@@ -239,15 +273,10 @@ test("advanced debate creation, streaming and responsive workspace", async ({
   await expect(page.getByRole("link", { name: "К моим дебатам" })).toHaveCount(
     0,
   );
-  await page
-    .getByRole("button", { name: "Позиции сторон", exact: true })
-    .click();
   await expect(
-    page.getByText(debate.opponent_position, { exact: true }),
-  ).toBeVisible();
-  await page
-    .getByRole("button", { name: "Позиции сторон", exact: true })
-    .click();
+    page.locator(".composer-disclosure .disclosure-content"),
+  ).toBeHidden();
+  await expectStablePositions(page);
   await page.getByRole("button", { name: "Добавить подтему защиты" }).click();
   await expect(page.getByLabel("Тезис")).toBeVisible();
   await expect(page.getByRole("dialog")).toBeVisible();
@@ -282,6 +311,7 @@ test("advanced debate creation, streaming and responsive workspace", async ({
     .getByRole("link", { name: debate.chats[0]!.title, exact: true })
     .click();
   await expect(page.locator(".message-list article")).toHaveCount(3);
+  await expect(page.locator(".message--arriving")).toHaveCount(0);
   expect((await page.locator(".conversation").boundingBox())?.height).toBe(
     size?.height,
   );
@@ -321,6 +351,10 @@ test("advanced debate creation, streaming and responsive workspace", async ({
         .getByRole("button", { name: "Добавить подтему атаки" })
         .boundingBox();
       expect(plus!.x + plus!.width).toBeLessThan(390);
+      await expect(
+        page.locator(".composer-disclosure .disclosure-content"),
+      ).toBeHidden();
+      await expectStablePositions(page);
     }
     await page.evaluate(() => {
       window.scrollTo(0, 0);

@@ -1,11 +1,10 @@
 .usage-panel {
   display: grid;
   gap: 24px;
-  padding: clamp(16px, 4vw, 24px);
+  padding: 2px 0 0;
   min-width: 0;
 }
 
-.usage-heading,
 .usage-week-label,
 .usage-chart-heading,
 .usage-axis,
@@ -17,24 +16,12 @@
   flex-wrap: wrap;
 }
 
-.usage-heading h2,
 .usage-chart-heading h3,
 .usage-week p,
 .usage-actions p {
   margin: 0;
 }
 
-.usage-heading h2 {
-  font-size: 20px;
-  font-weight: 550;
-}
-
-.usage-plan {
-  color: var(--color-muted);
-  font-size: 13px;
-}
-
-.usage-plan--pro,
 .usage-week-label strong {
   color: var(--color-accent);
 }

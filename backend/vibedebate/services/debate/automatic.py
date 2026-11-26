@@ -58,10 +58,18 @@ class AutomaticDebateService:
             samples = await repository.practice(user_id, self.settings.recent_debates)
             levels = await DebateRepository(session).basic_difficulties()
             difficulty = self.difficulty_policy.choose(levels, profile, samples)
+            topics = await repository.topics()
+            if request.category_id is not None:
+                topics = [
+                    topic
+                    for topic in topics
+                    if topic.category_id == request.category_id
+                ]
             pool = self.topic_policy.eligible(
-                await repository.topics(),
+                topics,
                 set(request.excluded_topic_ids),
                 await repository.recent_topics(user_id, self.settings.recent_topics),
+                random,
             )
             if len(pool) < self.settings.offer_count:
                 raise BasicCatalogUnavailableError()
@@ -78,12 +86,14 @@ class AutomaticDebateService:
         if not personalized:
             return self._catalog_suggestions(pool, difficulty, random)
 
-        candidates = self.topic_policy.shortlist(
-            pool, set(profile.interests), samples, random
-        )
+        interests = set(profile.interests)
+        candidates = self.topic_policy.shortlist(pool, interests, samples, random)
         context = {
             "goals": profile.goals,
             "difficulty": difficulty,
+            "minimum_categories": min(
+                self.settings.offer_count, len({topic.category for topic in candidates})
+            ),
             "topics": [
                 {
                     "topic_number": number,
@@ -91,6 +101,7 @@ class AutomaticDebateService:
                     "title": topic.title,
                     "description": topic.description,
                     "positions": topic.positions,
+                    "preferred": topic.category_id in interests,
                 }
                 for number, topic in enumerate(candidates, start=1)
             ],
@@ -101,7 +112,8 @@ class AutomaticDebateService:
                     context, self.settings.offer_count
                 )
         except (AINotConfiguredError, AIInvalidResponseError, AITransientError):
-            return self._catalog_suggestions(candidates, difficulty, random)
+            selected = self.topic_policy.diverse_sample(candidates, interests, random)
+            return self._catalog_suggestions(selected, difficulty, random)
 
         return BasicDebateSuggestions(
             difficulty=difficulty,

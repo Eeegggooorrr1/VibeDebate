@@ -26,6 +26,7 @@ class AdvancedDebateCreate(DebateInput):
 
 
 class BasicDebatePreview(DebateInput):
+    category_id: UUID | None = None
     excluded_topic_ids: list[UUID] = Field(default_factory=list, max_length=12)
 
 

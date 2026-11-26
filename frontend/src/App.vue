@@ -8,6 +8,7 @@ import { useSession } from "./auth/session";
 import { useProfile } from "./features/profile/useProfile";
 import { useUsage } from "./features/profile/useUsage";
 import AppButton from "./components/ui/AppButton.vue";
+import GlassPanel from "./components/ui/GlassPanel.vue";
 
 const router = useRouter();
 
@@ -40,7 +41,9 @@ watch(authenticated, (value) => {
         >VibeDebate</RouterLink
       >
 
-      <nav
+      <GlassPanel
+        as="nav"
+        inset
         v-if="authenticated"
         class="main-nav"
         aria-label="Основная навигация"
@@ -57,7 +60,7 @@ watch(authenticated, (value) => {
           @click="change(true)"
           >Подключить Pro</AppButton
         >
-      </nav>
+      </GlassPanel>
     </header>
     <p
       v-if="free && usageError && router.currentRoute.value.name !== 'profile'"

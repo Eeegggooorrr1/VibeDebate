@@ -4,10 +4,19 @@ from dishka.integrations.fastapi import DishkaRoute, FromDishka
 from vibedebate.core.auth.annotations import AuthenticatedUser, AdminUser
 from vibedebate.schemas.requests.user import ProfileUpdate, StatusUpdate
 from vibedebate.schemas.responses.user import UserResponse
+from vibedebate.schemas.responses.skills import SkillsReport
 from vibedebate.services.user.profile import UserService
 from vibedebate.services.user.administration import UserAdministrationService
+from vibedebate.services.user.skills import UserSkillsService
 
 router = APIRouter(prefix="/api/v1", route_class=DishkaRoute, tags=["user"])
+
+
+@router.get("/me/skills")
+async def get_skills(
+    user: AuthenticatedUser, service: FromDishka[UserSkillsService]
+) -> SkillsReport:
+    return await service.report(user)
 
 
 @router.get("/me", response_model=UserResponse)

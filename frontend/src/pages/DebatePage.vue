@@ -36,11 +36,14 @@ import {
   historyCursor,
 } from "../api/debates";
 import type { Debate, Chat, Message, Persona } from "../api/debate-contracts";
+import "../styles/features/debate-analysis.css";
+
 const route = useRoute(),
   router = useRouter();
 const debate = ref<Debate>(),
   chat = ref<Chat>(),
   messages = ref<Message[]>([]),
+  arrivingMessages = ref<string[]>([]),
   personas = ref<Persona[]>([]);
 const loading = ref(false),
   historyLoading = ref(false),
@@ -164,8 +167,8 @@ const replyTarget = computed(() =>
 function replyTo(message: Message) {
   if (sending.value || blocked.value || pending) return;
   replyToId.value = message.id;
-  composerOpen.value = true;
-  void nextTick(() => argumentInput.value?.focus());
+  if (composerOpen.value) argumentInput.value?.focus({ preventScroll: true });
+  else composerOpen.value = true;
 }
 function jumpToMessage(id: string) {
   document.getElementById(`message-${id}`)?.scrollIntoView({
@@ -187,6 +190,7 @@ function stop() {
   clearTimeout(timer);
   version++;
   sending.value = false;
+  arrivingMessages.value = [];
 }
 onBeforeUnmount(stop);
 async function load() {
@@ -366,6 +370,21 @@ async function send() {
   let responseId = "",
     ended = false,
     historyConfirmed = false;
+  let streamedText = "";
+  let streamFrame: number | undefined;
+  function flushStream() {
+    if (streamFrame !== undefined) cancelAnimationFrame(streamFrame);
+    streamFrame = undefined;
+    const text = streamedText;
+    streamedText = "";
+    if (!text || current !== version) return false;
+    const response = messages.value.find(
+      (message) => message.id === responseId,
+    );
+    if (!response) return false;
+    response.content += text;
+    return true;
+  }
   try {
     await sendTurn(
       id,
@@ -374,9 +393,17 @@ async function send() {
       controller.signal,
       (event, data) => {
         if (current !== version) return;
+        if (event === "delta") {
+          streamedText += data.content;
+          streamFrame ??= requestAnimationFrame(() => {
+            if (flushStream()) scroll();
+          });
+          return;
+        }
         if (event === "message_started") {
           mergeMessage(messages.value, data.user_message);
           mergeMessage(messages.value, data.response);
+          arrivingMessages.value = [data.user_message.id, data.response.id];
           responseId = data.response.id;
           draft.value = "";
           replyToId.value = "";
@@ -386,11 +413,8 @@ async function send() {
           pendingTurns.delete(id);
           pending = undefined;
         }
-        if (event === "delta") {
-          const message = messages.value.find((m) => m.id === responseId);
-          if (message) message.content += data.content;
-        }
         if (event === "message_completed" || event === "message_status") {
+          flushStream();
           mergeMessage(messages.value, data);
           ended = true;
           historyConfirmed = ["completed", "failed"].includes(
@@ -398,6 +422,7 @@ async function send() {
           );
         }
         if (event === "error") {
+          flushStream();
           ended = true;
           chatError.value =
             data.code === "ai_content_blocked"
@@ -419,6 +444,7 @@ async function send() {
       }
     }
   } finally {
+    if (flushStream()) scroll();
     if (current === version) {
       sending.value = false;
       if (!historyConfirmed) await refresh();
@@ -750,7 +776,10 @@ watch(
                 :key="m.id"
                 :id="`message-${m.id}`"
                 class="message"
-                :class="{ 'message-user': m.role === 'user' }"
+                :class="{
+                  'message-user': m.role === 'user',
+                  'message--arriving': arrivingMessages.includes(m.id),
+                }"
               >
                 <header class="message-heading">
                   <h3>{{ m.role === "user" ? "Вы" : "Оппонент" }}</h3>

@@ -29,6 +29,38 @@
 .app-header {
   max-width: 1280px;
   margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.main-nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-inline-start: auto;
+  padding: 4px;
+}
+.main-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 38px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  color: var(--color-muted);
+  text-decoration: none;
+}
+.main-nav a:hover,
+.main-nav a.router-link-active {
+  color: var(--color-ink);
+  background: color-mix(in srgb, var(--color-action) 30%, transparent);
+}
+@media (max-width: 600px) {
+  .main-nav {
+    font-size: 14px;
+  }
 }
 .wordmark {
   font-size: 23px;
@@ -146,6 +178,8 @@
 .page-enter-from {
   opacity: 0;
   transform: translateY(12px) scale(0.985);
+}
+.page-enter-from:not(.workspace) {
   filter: blur(2px);
 }
 .page-leave-to {

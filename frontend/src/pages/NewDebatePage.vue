@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import DifficultySlider from "../components/debates/DifficultySlider.vue";
 import PersonaPicker from "../components/debates/PersonaPicker.vue";
+import DebateModePicker from "../components/debates/DebateModePicker.vue";
 import {
   defaultPersonaId,
   difficultyLabel,
@@ -19,7 +20,14 @@ import { useProfile } from "../features/profile/useProfile";
 const router = useRouter();
 const route = useRoute();
 const { profile } = useProfile();
-const automatic = computed(() => route.query.mode === "auto");
+const mode = computed(() =>
+  route.query.mode === "auto" || route.query.mode === "advanced"
+    ? route.query.mode
+    : undefined,
+);
+const focusCategory = computed(() =>
+  typeof route.query.category === "string" ? route.query.category : undefined,
+);
 const topicsLoading = ref(false);
 const step = ref(0),
   stepHeading = ref<HTMLElement>();
@@ -110,9 +118,9 @@ async function load() {
   }
 }
 watch(
-  automatic,
-  (enabled) => {
-    if (!enabled && !personas.value.length) void load();
+  mode,
+  (selectedMode) => {
+    if (selectedMode === "advanced" && !personas.value.length) void load();
   },
   { immediate: true },
 );
@@ -139,40 +147,28 @@ async function create() {
 </script>
 <template>
   <main class="debate-page create-page">
-    <RouterLink v-if="profile?.onboardingCompleted" to="/debates" class="muted"
+    <RouterLink
+      v-if="mode && profile?.onboardingCompleted"
+      to="/debates/new"
+      class="muted"
+      >К выбору режима</RouterLink
+    >
+    <RouterLink
+      v-else-if="profile?.onboardingCompleted"
+      to="/debates"
+      class="muted"
       >К моим дебатам</RouterLink
     >
     <RouterLink v-else to="/onboarding" class="muted">К анкете</RouterLink>
     <header class="debate-heading">
       <h1>Новые дебаты</h1>
     </header>
-    <nav
-      v-if="profile?.onboardingCompleted"
-      class="debate-mode-switch"
-      aria-label="Режим дебатов"
-    >
-      <RouterLink
-        to="/debates/new?mode=auto"
-        custom
-        v-slot="{ href, navigate }"
-      >
-        <a
-          :href="href"
-          :aria-current="automatic ? 'page' : undefined"
-          @click="navigate"
-          >Автоматический</a
-        >
-      </RouterLink>
-      <RouterLink to="/debates/new" custom v-slot="{ href, navigate }">
-        <a
-          :href="href"
-          :aria-current="!automatic ? 'page' : undefined"
-          @click="navigate"
-          >Продвинутый</a
-        >
-      </RouterLink>
-    </nav>
-    <AutomaticDebatePanel v-if="automatic" />
+    <DebateModePicker v-if="!mode" />
+    <AutomaticDebatePanel
+      v-else-if="mode === 'auto'"
+      :key="focusCategory"
+      :category="focusCategory"
+    />
     <GlassPanel v-else class="create-panel wizard-panel">
       <nav class="wizard-progress" aria-label="Этапы создания">
         <button

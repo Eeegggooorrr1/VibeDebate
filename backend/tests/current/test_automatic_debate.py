@@ -1,4 +1,6 @@
 import json
+from datetime import datetime, timedelta, timezone
+from random import Random
 from uuid import UUID, uuid4
 
 import httpx
@@ -11,6 +13,7 @@ from test_user import migrate_test_database, token
 from vibedebate.ai.providers.dto import AIResult
 from vibedebate.cli.bootstrap.seed_service import SeedService
 from vibedebate.core.config import SeedSettings
+from vibedebate.core.config.automatic import AutomaticDebateSettings
 from vibedebate.core.db import transaction
 from vibedebate.main import create_app
 from vibedebate.models.analysis import MessageAnalysis
@@ -18,6 +21,29 @@ from vibedebate.models.catalog import Topic
 from vibedebate.models.debate import ChatMessage, Debate, DebateChat
 from vibedebate.models.user import User
 from vibedebate.repositories.debate import DebateRepository
+from vibedebate.schemas.internal.automatic import AutomaticTopic
+from vibedebate.services.debate.automatic_policy import (
+    AutomaticTopicPolicy,
+    PracticePolicy,
+)
+
+
+def test_reroll_reuses_only_as_many_topics_as_needed():
+    settings = AutomaticDebateSettings()
+    policy = AutomaticTopicPolicy(settings, PracticePolicy(settings))
+    category_id = uuid4()
+    topics = [
+        AutomaticTopic(
+            uuid4(), category_id, "Test", f"Topic {index}", "Description", ("A", "B")
+        )
+        for index in range(5)
+    ]
+    previous = {topic.id for topic in topics[:3]}
+
+    options = policy.eligible(topics, previous, set(), Random(17))
+
+    assert len(options) == 3
+    assert len({topic.id for topic in options} & previous) == 1
 
 
 @pytest.mark.asyncio
@@ -31,6 +57,14 @@ async def test_automatic_options_cold_start_adaptation_and_confirmation(
         context = json.loads(messages[-1].content)
         contexts.append(context)
         if "topics" in context:
+            candidates = sorted(
+                context["topics"], key=lambda item: not item["preferred"]
+            )
+            distinct = {}
+            for candidate in candidates:
+                distinct.setdefault(candidate["category"], candidate)
+            selected = list(distinct.values())[:3]
+            selected.extend(item for item in candidates if item not in selected)
             value = {
                 "options": [
                     {
@@ -38,7 +72,7 @@ async def test_automatic_options_cold_start_adaptation_and_confirmation(
                         "user_position": f"Позиция {number}",
                         "opponent_position": f"Возражение {number}",
                     }
-                    for number in (1, 2, 3)
+                    for number in (item["topic_number"] for item in selected[:3])
                 ]
             }
         elif "fixed_opponent_position" in context:
@@ -86,6 +120,11 @@ async def test_automatic_options_cold_start_adaptation_and_confirmation(
             )
             assert (await client.get("/api/v1/debates")).json() == []
             provider.complete.assert_not_called()
+            empty_skills = await client.get("/api/v1/me/skills")
+            assert empty_skills.status_code == 200, empty_skills.text
+            assert all(
+                skill["score"] is None for skill in empty_skills.json()["dimensions"]
+            )
 
             profile = await client.patch(
                 "/api/v1/me/profile",
@@ -126,7 +165,7 @@ async def test_automatic_options_cold_start_adaptation_and_confirmation(
                                 difficulty=level,
                             )
                         )
-                        for sequence in range(1, 4):
+                        for sequence in range(1, 7):
                             message = await repo.add(
                                 ChatMessage(
                                     chat_id=chat.id,
@@ -142,6 +181,18 @@ async def test_automatic_options_cold_start_adaptation_and_confirmation(
                                     analysis_status="completed",
                                     is_substantive=True,
                                     overall_score=score,
+                                    completed_at=datetime.now(timezone.utc)
+                                    - timedelta(days=35 if sequence > 3 else 0),
+                                    dimensions={
+                                        "logical_validity": {
+                                            "applicable": True,
+                                            "score": 2 if sequence > 3 else 3,
+                                        },
+                                        "evidence_quality": {
+                                            "applicable": False,
+                                            "score": None,
+                                        },
+                                    },
                                 )
                             )
             excluded = {option["topic_id"] for option in cold["options"]}
@@ -156,6 +207,43 @@ async def test_automatic_options_cold_start_adaptation_and_confirmation(
                 "Логика"
             ]
             assert len((await client.get("/api/v1/debates")).json()) == 2
+            assert len({option["category"] for option in warm["options"]}) == 3
+            assert {option["category"] for option in warm["options"]} & {
+                candidate["category"]
+                for candidate in contexts[0]["topics"]
+                if candidate["preferred"]
+            }
+
+            skills = await client.get("/api/v1/me/skills")
+            assert skills.status_code == 200, skills.text
+            report = skills.json()
+            logical = next(
+                skill
+                for skill in report["dimensions"]
+                if skill["key"] == "logical_validity"
+            )
+            assert (logical["score"], logical["change"], logical["answers"]) == (
+                75,
+                25,
+                18,
+            )
+            evidence = next(
+                skill
+                for skill in report["dimensions"]
+                if skill["key"] == "evidence_quality"
+            )
+            assert (evidence["score"], evidence["answers"]) == (None, 0)
+            category = next(
+                row
+                for row in report["categories"]
+                if row["category_id"] == str(topic.category_id)
+            )
+            assert (
+                category["state"] == "practice"
+                and category["interested"]
+                and category["can_train"]
+            )
+            assert (category["answers"], category["debates"]) == (36, 2)
 
             draft = dict(
                 topic_id=warm["options"][0]["topic_id"],
@@ -187,6 +275,14 @@ async def test_automatic_options_cold_start_adaptation_and_confirmation(
             assert chat.json()["difficulty"] == 2 and chat.json()[
                 "opponent_persona_id"
             ] == str(persona.id)
+
+            focused = await client.post(
+                path + "/suggestions", json={"category_id": str(topic.category_id)}
+            )
+            assert focused.status_code == 200, focused.text
+            assert {option["category"] for option in focused.json()["options"]} == {
+                category["name"]
+            }
     finally:
         if user_id:
             async with transaction(factory) as session:

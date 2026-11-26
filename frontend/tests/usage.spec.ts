@@ -60,6 +60,11 @@ test("profile usage periods and demo subscription management", async ({
   });
 
   await page.goto("/profile");
+  const disclosure = page.getByRole("button", { name: /^Подписка и расход/ });
+  await expect(disclosure).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator(".usage-panel")).toHaveCount(0);
+  await disclosure.click();
+  await expect(disclosure).toHaveAttribute("aria-expanded", "true");
   const panel = page.getByRole("region", { name: "Подписка и расход" });
   const bars = panel
     .getByRole("group", { name: "Расход по дням" })
@@ -91,5 +96,5 @@ test("profile usage periods and demo subscription management", async ({
   await panel.screenshot({ path: ".impeccable/review/usage-mobile.png" });
   await panel.getByRole("button", { name: "Перейти на Free" }).click();
   await expect(weekly).toHaveAttribute("value", "100");
-  await expect(panel.getByText("Free", { exact: true })).toBeVisible();
+  await expect(disclosure).toContainText("Free");
 });

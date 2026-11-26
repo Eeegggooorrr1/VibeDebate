@@ -51,6 +51,7 @@ test("persona catalog, keyboard difficulty slider and two simpleton modes", asyn
     return route.fulfill({ status: 404, json: {} });
   });
   await page.goto("/debates/new");
+  await page.getByRole("link", { name: /Продвинутый/ }).click();
   const next = page.getByRole("button", { name: "Продолжить", exact: true });
   await next.click();
   await page.getByRole("button", { name: "Свобода воли", exact: true }).click();

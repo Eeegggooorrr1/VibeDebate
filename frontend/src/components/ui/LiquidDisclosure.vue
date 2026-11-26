@@ -7,23 +7,24 @@ const props = defineProps<{
   summary?: string;
   open?: boolean;
   modelValue?: boolean;
+  longContent?: boolean;
 }>();
 const emit = defineEmits<{ "update:modelValue": [value: boolean] }>();
 const shell = ref<HTMLElement | null>(null);
-const content = ref<HTMLElement | null>(null);
 const header = ref<HTMLElement | null>(null);
 const id = useId();
-const { expanded, toggle, dispose } = useLiquidDisclosure(
-  shell,
-  content,
-  header,
-  props.modelValue ?? props.open ?? false,
-);
+const { expanded, rendered, visible, setExpanded, dispose } =
+  useLiquidDisclosure(
+    shell,
+    header,
+    props.modelValue ?? props.open ?? false,
+    props.longContent ?? false,
+  );
 watch(expanded, (value) => emit("update:modelValue", value));
 watch(
   () => props.modelValue,
   (value) => {
-    if (value !== undefined && value !== expanded.value) void toggle();
+    if (value !== undefined) void setExpanded(value);
   },
 );
 onBeforeUnmount(dispose);
@@ -32,7 +33,10 @@ onBeforeUnmount(dispose);
   <section
     ref="shell"
     class="liquid-disclosure"
-    :class="{ 'liquid-disclosure--open': expanded }"
+    :class="{
+      'liquid-disclosure--open': expanded,
+      'liquid-disclosure--visible': visible,
+    }"
   >
     <button
       ref="header"
@@ -40,20 +44,20 @@ onBeforeUnmount(dispose);
       class="disclosure-trigger"
       :aria-expanded="expanded"
       :aria-controls="id"
-      @click="toggle"
+      @click="setExpanded(!expanded)"
     >
       <span>{{ title }}</span
       ><span v-if="summary" class="disclosure-summary">{{ summary }}</span
       ><ChevronDown :size="17" aria-hidden="true" />
     </button>
     <div
+      v-show="visible"
       :id="id"
-      ref="content"
       class="disclosure-content"
       :inert="!expanded"
       :aria-hidden="!expanded"
     >
-      <slot />
+      <slot v-if="rendered" />
     </div>
   </section>
 </template>
