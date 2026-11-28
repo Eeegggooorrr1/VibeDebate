@@ -64,8 +64,8 @@ class AutomaticDebateRepository:
             )
         )
 
-    async def topics(self) -> list[AutomaticTopic]:
-        rows = await self.session.execute(
+    async def topics(self, topic_id: UUID | None = None) -> list[AutomaticTopic]:
+        query = (
             select(Topic, TopicCategory.name)
             .join(TopicCategory)
             .where(
@@ -76,6 +76,10 @@ class AutomaticDebateRepository:
             )
             .order_by(Topic.id)
         )
+        if topic_id is not None:
+            query = query.where(Topic.id == topic_id)
+
+        rows = await self.session.execute(query)
         topics = []
         for topic, category in rows:
             positions = tuple(

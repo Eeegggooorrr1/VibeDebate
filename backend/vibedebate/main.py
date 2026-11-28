@@ -14,6 +14,7 @@ from vibedebate.handlers.health import router as health_router
 from vibedebate.handlers.debate import router as debate_router
 from vibedebate.handlers.admin import router as admin_router
 from vibedebate.handlers.usage import router as usage_router
+from vibedebate.handlers.game import router as game_router
 from vibedebate.services.debate.analysis import AnalysisService
 from vibedebate.services.debate.analysis_events import AnalysisEvents
 
@@ -53,6 +54,7 @@ def create_app(
     app.include_router(debate_router)
     app.include_router(admin_router)
     app.include_router(usage_router)
+    app.include_router(game_router)
     app.add_exception_handler(AppError, app_error_handler)
     setup_dishka(container, app)
 

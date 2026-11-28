@@ -5,6 +5,7 @@ from .config import ConfigProvider
 from .infrastructure import InfrastructureProvider
 from .application import ApplicationProvider
 from .authentication import AuthenticationProvider
+from .game import GameProvider
 
 
 def build_container() -> AsyncContainer:
@@ -13,6 +14,7 @@ def build_container() -> AsyncContainer:
         InfrastructureProvider(),
         ApplicationProvider(),
         DebateProvider(),
+        GameProvider(),
         AuthenticationProvider(),
         FastapiProvider(),
     )

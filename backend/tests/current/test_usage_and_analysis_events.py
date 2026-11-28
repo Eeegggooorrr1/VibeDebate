@@ -36,7 +36,7 @@ from vibedebate.services.debate.analysis_events import AnalysisEvents
 from vibedebate.services.user.tokens import TokenVerifier
 
 
-def setup(analyze=None):
+def setup(analyze=None, *, extra_providers=()):
     provider = AsyncMock(spec=AIProvider)
     analyzer = AsyncMock(spec=MessageAnalyzer)
     analyzer.analyze.side_effect = analyze
@@ -76,6 +76,7 @@ def setup(analyze=None):
             InfrastructureProvider(),
             ApplicationProvider(),
             DebateProvider(),
+            *extra_providers,
             AuthenticationProvider(),
             FastapiProvider(),
             Override(),

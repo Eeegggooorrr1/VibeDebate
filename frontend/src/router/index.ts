@@ -14,6 +14,18 @@ export function makeRouter() {
       { path: "/", name: "welcome", component: WelcomePage },
       { path: "/auth/callback", redirect: "/debates" },
       {
+        path: "/games",
+        name: "game-lobby",
+        component: () => import("../pages/GameLobbyPage.vue"),
+        meta: { authenticated: true },
+      },
+      {
+        path: "/games/:id",
+        name: "game",
+        component: () => import("../pages/DebateGamePage.vue"),
+        meta: { authenticated: true },
+      },
+      {
         path: "/debates",
         name: "debates",
         component: DashboardPage,
@@ -75,6 +87,8 @@ export function makeRouter() {
       return to.name === "onboarding" ||
         to.name === "debate-workspace" ||
         to.name === "debate-chat" ||
+        to.name === "game-lobby" ||
+        to.name === "game" ||
         (to.name === "new-debate" && to.query.mode === "auto")
         ? true
         : { name: "onboarding" };

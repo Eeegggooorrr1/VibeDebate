@@ -104,6 +104,9 @@ def test_future_head_can_round_trip_to_branch_point(monkeypatch):
                 await session.scalar(text("SELECT to_regclass('user_questionnaires')"))
                 is None
             )
+            assert (
+                await session.scalar(text("SELECT to_regclass('debate_games')")) is None
+            )
 
     async def clear_fixture():
         async with database_session() as session:

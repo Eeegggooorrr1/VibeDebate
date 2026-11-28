@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import { ArrowRight, SlidersHorizontal, WandSparkles } from "@lucide/vue";
+import {
+  ArrowRight,
+  SlidersHorizontal,
+  Swords,
+  WandSparkles,
+} from "@lucide/vue";
 import GlassPanel from "../ui/GlassPanel.vue";
 </script>
 
@@ -23,6 +28,17 @@ import GlassPanel from "../ui/GlassPanel.vue";
         <div>
           <strong>Продвинутый</strong>
           <span>Выберите тему, свою позицию, оппонента и сложность.</span>
+        </div>
+        <ArrowRight :size="18" aria-hidden="true" />
+      </RouterLink>
+      <RouterLink :to="{ name: 'game-lobby' }" class="debate-mode-option">
+        <Swords :size="23" aria-hidden="true" />
+        <div>
+          <strong>Игровой</strong>
+          <span
+            >Разыграйте карты аргументов в четырёх раундах и получите вердикт
+            судьи.</span
+          >
         </div>
         <ArrowRight :size="18" aria-hidden="true" />
       </RouterLink>

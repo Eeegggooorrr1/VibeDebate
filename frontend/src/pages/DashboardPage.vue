@@ -2,6 +2,7 @@
 import { onMounted, ref } from "vue";
 import { Plus, Trash2 } from "@lucide/vue";
 import ArchiveDialog from "../components/debates/ArchiveDialog.vue";
+import GameHistory from "../features/games/GameHistory.vue";
 import { RouterLink } from "vue-router";
 import GlassPanel from "../components/ui/GlassPanel.vue";
 import AppButton from "../components/ui/AppButton.vue";
@@ -58,7 +59,7 @@ onMounted(() => load(true));
     </p>
     <GlassPanel class="debate-list" aria-label="Список дебатов">
       <p v-if="!loading && !error && !debates.length" class="empty-state">
-        Здесь появятся ваши дебаты. Выберите тему и начните первую тренировку.
+        Здесь появятся дебаты в автоматическом и продвинутом режимах.
       </p>
       <GlassPanel
         as="article"
@@ -98,5 +99,6 @@ onMounted(() => load(true));
       @click="load()"
       >Показать ещё</AppButton
     >
+    <GameHistory title="Игровые партии" />
   </main>
 </template>
