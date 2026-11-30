@@ -12,10 +12,10 @@ from vibedebate.core.db import transaction
 from vibedebate.core.exceptions import ConflictError, NotFoundError
 from vibedebate.models.enums import UserStatus
 from vibedebate.models.game import DebateGame
-from vibedebate.repositories.automatic import AutomaticDebateRepository
-from vibedebate.repositories.game import GameRepository
-from vibedebate.repositories.usage import UsageRepository
-from vibedebate.repositories.user import UserRepository
+from vibedebate.repositories.debates.automatic import AutomaticDebateRepository
+from vibedebate.repositories.games.repository import GameRepository
+from vibedebate.repositories.usage.quota import UsageRepository
+from vibedebate.repositories.accounts.user import UserRepository
 from vibedebate.schemas.internal.user import CurrentUser
 from vibedebate.schemas.requests.game import GameCreate, GameMove
 from vibedebate.schemas.responses.game import (
@@ -43,9 +43,9 @@ class GameService:
     settings: GameSettings
     policy: GamePolicy
 
-    async def topics(self) -> list[GameTopic]:
+    async def list_game_topics(self) -> list[GameTopic]:
         async with self.factory() as session:
-            topics = await AutomaticDebateRepository(session).topics()
+            topics = await AutomaticDebateRepository(session).list_basic_debate_topics()
         return [
             GameTopic(
                 id=topic.id,
@@ -56,33 +56,33 @@ class GameService:
             for topic in sorted(topics, key=lambda item: (item.category, item.title))
         ]
 
-    async def recent(
+    async def list_recent_games(
         self, current: CurrentUser, limit: int, offset: int
     ) -> list[GameSummary]:
         async with transaction(self.factory) as session:
-            return await GameRepository(session).recent(
-                await self._owner(session, current), limit, offset
+            return await GameRepository(session).list_recent_games(
+                await self._resolve_player_id(session, current), limit, offset
             )
 
-    async def detail(self, current: CurrentUser, game_id: UUID) -> GameDetail:
+    async def get_game_detail(self, current: CurrentUser, game_id: UUID) -> GameDetail:
         async with transaction(self.factory) as session:
-            return self._detail(
-                await GameRepository(session).get(
-                    await self._owner(session, current), game_id
+            return self._build_game_detail(
+                await GameRepository(session).get_owned_game(
+                    await self._resolve_player_id(session, current), game_id
                 )
             )
 
-    async def create(self, current: CurrentUser, request: GameCreate) -> GameDetail:
+    async def create_game(self, current: CurrentUser, request: GameCreate) -> GameDetail:
         async with transaction(self.factory) as session:
-            owner = await self._owner(session, current)
-            existing = await GameRepository(session).find(owner, request.request_id)
+            owner = await self._resolve_player_id(session, current)
+            existing = await GameRepository(session).find_owned_game(owner, request.request_id)
             if existing:
-                return self._detail(existing)
+                return self._build_game_detail(existing)
             if request.custom_topic is not None:
                 title = request.custom_topic
                 positions = ("За тезис", "Против тезиса")
             else:
-                topics = await AutomaticDebateRepository(session).topics(
+                topics = await AutomaticDebateRepository(session).list_basic_debate_topics(
                     request.topic_id
                 )
                 if not topics:
@@ -92,7 +92,7 @@ class GameService:
         if request.custom_topic is not None:
             with self.usage.scope(owner, "game_moderation"):
                 await self.checks.check({"topic": title})
-        return await self._deal(
+        return await self._generate_and_save_game(
             owner,
             request.request_id,
             title,
@@ -101,22 +101,22 @@ class GameService:
             request.difficulty,
         )
 
-    async def rematch(
+    async def create_rematch(
         self, current: CurrentUser, game_id: UUID, request_id: UUID
     ) -> GameDetail:
         async with transaction(self.factory) as session:
-            owner = await self._owner(session, current)
+            owner = await self._resolve_player_id(session, current)
             repo = GameRepository(session)
-            previous = await repo.get(owner, game_id)
-            existing = await repo.find(owner, request_id)
+            previous = await repo.get_owned_game(owner, game_id)
+            existing = await repo.find_owned_game(owner, request_id)
             if existing:
                 if existing.rematch_of != game_id:
                     raise ConflictError(code="game_request_reused")
-                return self._detail(existing)
+                return self._build_game_detail(existing)
             if previous.verdict is None:
                 raise ConflictError(code="game_turn_changed")
             await self.quota.require(UsageRepository(session), owner)
-        return await self._deal(
+        return await self._generate_and_save_game(
             owner,
             request_id,
             previous.topic_title,
@@ -126,7 +126,7 @@ class GameService:
             rematch_of=game_id,
         )
 
-    async def _deal(
+    async def _generate_and_save_game(
         self,
         owner: UUID,
         request_id: UUID,
@@ -142,7 +142,7 @@ class GameService:
                 topic, player, opponent
             )
         async with transaction(self.factory) as session:
-            game = await GameRepository(session).create(
+            game = await GameRepository(session).insert_game(
                 owner,
                 request_id,
                 topic_title=topic,
@@ -153,19 +153,19 @@ class GameService:
                 player_cards=player_cards,
                 opponent_cards=opponent_cards,
             )
-            return self._detail(game)
+            return self._build_game_detail(game)
 
-    async def submit(
+    async def submit_player_move(
         self, current: CurrentUser, game_id: UUID, move: GameMove
     ) -> GameDetail:
         if self.checks.policy.rules():
             async with transaction(self.factory) as session:
-                owner = await self._owner(session, current)
-                game = await GameRepository(session).get(owner, game_id)
-                rounds = self._rounds(game)
+                owner = await self._resolve_player_id(session, current)
+                game = await GameRepository(session).get_owned_game(owner, game_id)
+                rounds = self._deserialize_rounds(game)
                 if self.policy.already_played(rounds, move):
-                    return self._detail(game)
-                self.policy.play(rounds, self._cards(game.player_cards), move)
+                    return self._build_game_detail(game)
+                self.policy.play(rounds, self._deserialize_cards(game.player_cards), move)
                 await self.quota.require(UsageRepository(session), owner)
             with self.usage.scope(owner, "game_moderation"):
                 await self.checks.check(
@@ -173,39 +173,39 @@ class GameService:
                 )
         async with transaction(self.factory) as session:
             repo = GameRepository(session)
-            game = await repo.get(
-                await self._owner(session, current), game_id, locked=True
+            game = await repo.get_owned_game(
+                await self._resolve_player_id(session, current), game_id, locked=True
             )
-            rounds = self._rounds(game)
+            rounds = self._deserialize_rounds(game)
             if not self.policy.already_played(rounds, move):
                 repo.save_rounds(
-                    game, self.policy.play(rounds, self._cards(game.player_cards), move)
+                    game, self.policy.play(rounds, self._deserialize_cards(game.player_cards), move)
                 )
-            return self._detail(game)
+            return self._build_game_detail(game)
 
-    async def advance(
+    async def advance_game_turn(
         self, current: CurrentUser, game_id: UUID, version: int
     ) -> GameDetail:
         token = uuid4()
         async with transaction(self.factory) as session:
-            owner = await self._owner(session, current)
+            owner = await self._resolve_player_id(session, current)
             repo = GameRepository(session)
-            game = await repo.get(owner, game_id, locked=True)
-            rounds = self._rounds(game)
+            game = await repo.get_owned_game(owner, game_id, locked=True)
+            rounds = self._deserialize_rounds(game)
             number, phase = self.policy.turn(rounds, game.verdict is not None)
             if game.version != version or phase not in {
                 "opponent_argument",
                 "opponent_rebuttal",
                 "judging",
             }:
-                return self._detail(game)
+                return self._build_game_detail(game)
             now = datetime.now(timezone.utc)
             if game.lease_until and game.lease_until > now:
                 raise ConflictError(
                     code="game_busy", message="The opponent is still preparing the move"
                 )
             await self.quota.require(UsageRepository(session), owner)
-            repo.reserve(
+            repo.reserve_game_update(
                 game, token, now + timedelta(seconds=self.settings.game_lease_seconds)
             )
         try:
@@ -219,24 +219,24 @@ class GameService:
                     swap=bool(game.id.int & 1),
                 )
             else:
-                rounds = await self._opponent(game, rounds, number, phase)
+                rounds = await self._generate_opponent_move(game, rounds, number, phase)
         except BaseException:
             async with transaction(self.factory) as session:
                 repo = GameRepository(session)
-                if locked := await repo.find(owner, game_id, locked=True):
-                    repo.release(locked, token)
+                if locked := await repo.find_owned_game(owner, game_id, locked=True):
+                    repo.release_game_update(locked, token)
             raise
         async with transaction(self.factory) as session:
             repo = GameRepository(session)
-            locked = await repo.get(owner, game_id, locked=True)
-            if repo.release(locked, token):
+            locked = await repo.get_owned_game(owner, game_id, locked=True)
+            if repo.release_game_update(locked, token):
                 if phase == "judging":
                     repo.save_verdict(locked, verdict)
                 else:
                     repo.save_rounds(locked, rounds)
-            return self._detail(locked)
+            return self._build_game_detail(locked)
 
-    async def _opponent(
+    async def _generate_opponent_move(
         self, game: DebateGame, rounds: list[GameRound], number: int, phase: GamePhase
     ) -> list[GameRound]:
         context = {
@@ -252,7 +252,7 @@ class GameService:
                     item.argument for item in rounds if item.initiator == "opponent"
                 ]
                 available = self.policy.available(
-                    self._cards(game.opponent_cards), rounds, "opponent"
+                    self._deserialize_cards(game.opponent_cards), rounds, "opponent"
                 )
                 reply = await self.intelligence.play(
                     context, [card.model_dump() for card in available]
@@ -270,7 +270,7 @@ class GameService:
         return [*rounds[:-1], rounds[-1].model_copy(update={"rebuttal": reply.text})]
 
     @staticmethod
-    async def _owner(session: AsyncSession, current: CurrentUser) -> UUID:
+    async def _resolve_player_id(session: AsyncSession, current: CurrentUser) -> UUID:
         user = await UserRepository(session).get_or_create_user(
             current.subject, current.display_name
         )
@@ -281,15 +281,15 @@ class GameService:
         return user.id
 
     @staticmethod
-    def _rounds(game: DebateGame) -> list[GameRound]:
+    def _deserialize_rounds(game: DebateGame) -> list[GameRound]:
         return [GameRound.model_validate(item) for item in game.rounds]
 
     @staticmethod
-    def _cards(values: list[dict]) -> list[GameCard]:
+    def _deserialize_cards(values: list[dict]) -> list[GameCard]:
         return [GameCard.model_validate(value) for value in values]
 
-    def _detail(self, game: DebateGame) -> GameDetail:
-        rounds = self._rounds(game)
+    def _build_game_detail(self, game: DebateGame) -> GameDetail:
+        rounds = self._deserialize_rounds(game)
         number, phase = self.policy.turn(rounds, game.verdict is not None)
         return GameDetail(
             id=game.id,
@@ -297,7 +297,7 @@ class GameService:
             player_position=game.player_position,
             opponent_position=game.opponent_position,
             difficulty=game.difficulty,
-            player_cards=self._cards(game.player_cards),
+            player_cards=self._deserialize_cards(game.player_cards),
             rounds=rounds,
             phase=phase,
             round_number=number,

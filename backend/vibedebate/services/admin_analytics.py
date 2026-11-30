@@ -1,9 +1,9 @@
 from dataclasses import dataclass
 from uuid import UUID
 
-from vibedebate.repositories.admin_activity import AdminActivityRepository
-from vibedebate.repositories.admin_usage import AdminUsageRepository
-from vibedebate.repositories.admin_users import AdminUserRepository
+from vibedebate.repositories.administration.activity import AdminActivityRepository
+from vibedebate.repositories.administration.usage import AdminUsageRepository
+from vibedebate.repositories.administration.users import AdminUserRepository
 from vibedebate.schemas.requests.admin import UsageQuery, UserListQuery
 from vibedebate.schemas.responses.admin import UserDetails
 from vibedebate.services.user.exceptions import UserNotFoundError

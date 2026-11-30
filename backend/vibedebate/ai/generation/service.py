@@ -37,7 +37,7 @@ class StructuredGenerationService:
         messages = self.prompts.structured_messages(
             task, schema.model_json_schema(), context
         )
-        self.budget.check(messages)
+        self.budget.ensure_prompt_fits_context(messages)
         result = await self.provider.complete(
             messages, json_output=True, options=options
         )

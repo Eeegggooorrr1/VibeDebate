@@ -9,7 +9,12 @@ from tests_helpers import build_intelligence
 from tests_helpers import personas
 
 from vibedebate.ai.config import AISettings
-from vibedebate.ai.debates.dto import ChatSeed, ChatSuggestion
+from vibedebate.ai.debates.dto import (
+    ChatSeed,
+    ChatSuggestion,
+    ChatSuggestionResult,
+    SubtopicReview,
+)
 from vibedebate.ai.providers.dto import AIUsage
 
 
@@ -99,15 +104,25 @@ async def test_attack_payload_cannot_leak_opponent_personality():
         user_position="Position",
     )
     intelligence.generation.generate = AsyncMock(
-        return_value=(ChatSuggestion(**data, hint="Hint"), AIUsage())
+        side_effect=[
+            (ChatSuggestionResult(ChatSuggestion(**data, hint="Hint")), AIUsage()),
+            (
+                SubtopicReview(
+                    candidate_conclusion="Claim", input_refusal=None, candidate_refusal=None
+                ),
+                AIUsage(),
+            ),
+        ]
     )
-    await intelligence.suggest(context)
-    payload = intelligence.generation.generate.call_args.args[2]
-    assert not {"persona", "difficulty", "opponent_position"} & payload.keys()
+    await intelligence.generate_chat_subtopic(context)
+    payload = intelligence.generation.generate.call_args_list[0].args[2]
+    assert not {"persona", "difficulty"} & payload.keys()
+    assert payload["assigned_position"] == "Position"
+    assert payload["other_position"] == "Opposite"
     intelligence.generation.generate = AsyncMock(
         return_value=(ChatSeed(**data), AIUsage())
     )
-    await intelligence.seed(context)
+    await intelligence.generate_chat_seed(context)
     assert (
         not {"persona", "difficulty"}
         & intelligence.generation.generate.call_args.args[2].keys()

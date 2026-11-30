@@ -1,4 +1,7 @@
+from dataclasses import dataclass
 from random import SystemRandom
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from typing import Any
 from uuid import UUID
 
@@ -11,43 +14,40 @@ from vibedebate.ai.exercises.dto import (
 from vibedebate.ai.exercises.policy import ExercisePolicy
 from vibedebate.ai.exercises.service import ExerciseGenerator
 from vibedebate.ai.usage.context import AIUsageContext
-from vibedebate.repositories.debate import DebateRepository
-from vibedebate.repositories.usage import UsageRepository
+from vibedebate.repositories.debates.repository import DebateRepository
+from vibedebate.repositories.usage.quota import UsageRepository
 from vibedebate.schemas.internal.user import CurrentUser
 from vibedebate.services.debate.exceptions import (
     ExerciseCheckedLocallyError,
     ExerciseIssueUnavailableError,
     ExerciseKindMismatchError,
 )
-from vibedebate.services.debate.service import DebateService
+from vibedebate.services.debate.queries import DebateQueryService
+from vibedebate.services.usage import UsageQuota
 
 
+@dataclass
 class ExerciseService:
-    def __init__(
-        self,
-        service: DebateService,
-        generator: ExerciseGenerator,
-        policy: ExercisePolicy,
-        usage: AIUsageContext,
-    ) -> None:
-        self.service = service
-        self.generator = generator
-        self.policy = policy
-        self.usage = usage
+    queries: DebateQueryService
+    factory: async_sessionmaker[AsyncSession]
+    quota: UsageQuota
+    generator: ExerciseGenerator
+    policy: ExercisePolicy
+    usage: AIUsageContext
 
-    async def context(
+    async def _load_exercise_context(
         self, current: CurrentUser, message_id: UUID, index: int
     ) -> tuple[dict[str, Any], dict[str, UUID]]:
-        analysis = await self.service.analysis(current, message_id)
+        analysis = await self.queries.get_message_analysis(current, message_id)
 
         if analysis["status"] != "completed" or index >= len(analysis["issues"]):
             raise ExerciseIssueUnavailableError()
 
-        async with self.service.factory() as session:
+        async with self.factory() as session:
             repo = DebateRepository(session)
-            message = await repo.message(message_id)
-            chat = await repo.message_chat(message_id)
-            await self.service.quota.require(UsageRepository(session), chat.user_id)
+            message = await repo.get_message(message_id)
+            chat = await repo.get_chat_for_message(message_id)
+            await self.quota.require(UsageRepository(session), chat.user_id)
             previous = await repo.previous_assistant_message(
                 chat.id, message.sequence_no
             )
@@ -71,10 +71,12 @@ class ExerciseService:
 
         return context, scope
 
-    async def generate(
+    async def generate_analysis_exercise(
         self, current: CurrentUser, message_id: UUID, request: ExerciseRequest
     ) -> Exercise:
-        context, scope = await self.context(current, message_id, request.issue_index)
+        context, scope = await self._load_exercise_context(
+            current, message_id, request.issue_index
+        )
 
         kind = SystemRandom().choice(self.policy.kinds(context["issue"]["type"]))
 
@@ -99,13 +101,15 @@ class ExerciseService:
 
         return result
 
-    async def check(
+    async def check_exercise_answer(
         self, current: CurrentUser, message_id: UUID, request: CheckRequest
     ) -> Feedback:
         if request.exercise.kind in ("quiz", "order"):
             raise ExerciseCheckedLocallyError()
 
-        context, scope = await self.context(current, message_id, request.issue_index)
+        context, scope = await self._load_exercise_context(
+            current, message_id, request.issue_index
+        )
 
         with self.usage.scope(**scope, operation_type="exercise_feedback"):
             result, _ = await self.generator.feedback(

@@ -17,15 +17,15 @@ class OpponentReplyService:
     prompts: PromptRenderer
     provider: AIProvider
 
-    def victory_marker(self) -> str:
+    def generate_victory_marker(self) -> str:
         return self.settings.marker_format.format(
             token=token_hex(self.settings.marker_bytes)
         )
 
-    def instruction(self, context: dict) -> AIMessage:
+    def build_reply_instruction(self, context: dict) -> AIMessage:
         return self.prompts.opponent_instruction(context)
 
-    async def stream(
+    async def stream_reply(
         self, messages: list[AIMessage], marker: str | None
     ) -> AsyncIterator[OpponentChunk]:
         reply_filter = OpponentReplyFilter(marker)

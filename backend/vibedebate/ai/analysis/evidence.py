@@ -72,7 +72,7 @@ class AnalysisEvidenceRenderer:
                 + messages[insertion:]
             )
             try:
-                self.budget.check(
+                self.budget.ensure_prompt_fits_context(
                     self.prompts.structured_messages(
                         task,
                         schema,

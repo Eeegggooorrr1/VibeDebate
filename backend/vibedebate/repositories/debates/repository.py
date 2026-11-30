@@ -24,7 +24,7 @@ from vibedebate.schemas.responses.debate import MessageResponse
 from vibedebate.schemas.internal.progression import ProgressState
 from vibedebate.models.base import Base
 from vibedebate.models.analysis import MessageAnalysis, AnalysisIssue
-from vibedebate.repositories.invalidation import invalidate_on_commit
+from vibedebate.repositories.cache.invalidation import invalidate_on_commit
 
 EntityType = TypeVar("EntityType", bound=Base)
 
@@ -78,7 +78,7 @@ class DebateRepository:
             raise MessageNotAnalyzableError()
 
     async def archive_debate(self, debate_id: UUID, user_id: UUID) -> None:
-        debate = await self.debate(debate_id, user_id)
+        debate = await self.get_owned_debate(debate_id, user_id)
         debate.status = "archived"
         invalidate_on_commit(self.session, f"debate:{debate_id}", f"debates:{user_id}")
         await self.session.execute(
@@ -88,7 +88,7 @@ class DebateRepository:
         )
 
     async def archive_chat(self, chat_id: UUID, user_id: UUID) -> None:
-        chat = await self.chat(chat_id, user_id, lock=True)
+        chat = await self.get_owned_chat(chat_id, user_id, lock=True)
         chat.status = "archived"
 
     async def lock_message_chat(self, message_id: UUID) -> DebateChat:
@@ -99,7 +99,7 @@ class DebateRepository:
             .with_for_update(of=DebateChat)
         )
 
-    async def progress_batch(self, chat: DebateChat):
+    async def list_progress_inputs(self, chat: DebateChat):
         critical = exists(
             select(AnalysisIssue.id).where(
                 AnalysisIssue.analysis_id == MessageAnalysis.id,
@@ -146,7 +146,7 @@ class DebateRepository:
             chat.mastered_at = datetime.now(timezone.utc)
             chat.mastery_source = source
 
-    async def topic(
+    async def get_active_topic(
         self,
         topic_id: UUID,
         *,
@@ -189,7 +189,7 @@ class DebateRepository:
             .limit(1)
         )
 
-    async def persona(
+    async def get_available_opponent(
         self,
         persona_id: UUID | None,
         difficulty: int,
@@ -207,7 +207,7 @@ class DebateRepository:
 
         return persona
 
-    async def debate(
+    async def get_owned_debate(
         self,
         debate_id: UUID,
         user_id: UUID,
@@ -225,7 +225,7 @@ class DebateRepository:
 
         return debate
 
-    async def chat(
+    async def get_owned_chat(
         self,
         chat_id: UUID,
         user_id: UUID,
@@ -253,7 +253,7 @@ class DebateRepository:
 
         return chat
 
-    async def debates(
+    async def list_user_debates(
         self,
         user_id: UUID,
         limit: int,
@@ -269,7 +269,7 @@ class DebateRepository:
             )
         )
 
-    async def chats(
+    async def list_debate_chats(
         self,
         debate_id: UUID,
     ) -> list[DebateChat]:
@@ -283,7 +283,7 @@ class DebateRepository:
             )
         )
 
-    async def messages(
+    async def list_chat_messages(
         self,
         chat_id: UUID,
         limit: int | None = None,
@@ -305,7 +305,7 @@ class DebateRepository:
 
         return list(await self.session.scalars(query))
 
-    async def message(
+    async def get_message(
         self, message_id: UUID, *, user_id: UUID | None = None
     ) -> ChatMessage:
         query = select(ChatMessage).where(ChatMessage.id == message_id)
@@ -328,7 +328,7 @@ class DebateRepository:
 
         return message
 
-    async def message_chat(self, message_id: UUID) -> DebateChat:
+    async def get_chat_for_message(self, message_id: UUID) -> DebateChat:
         chat = await self.session.scalar(
             select(DebateChat).join(ChatMessage).where(ChatMessage.id == message_id)
         )
@@ -417,7 +417,7 @@ class DebateRepository:
             .limit(1)
         )
 
-    async def add(
+    async def insert_entity(
         self,
         entity: EntityType,
     ) -> EntityType:
@@ -426,7 +426,7 @@ class DebateRepository:
 
         return entity
 
-    async def reserve(
+    async def reserve_turn_messages(
         self,
         chat: DebateChat,
         content: str,
@@ -483,7 +483,7 @@ class DebateRepository:
 
         return await self._reserve_messages(chat, content, key, reply)
 
-    async def finish(
+    async def save_generated_reply(
         self,
         message_id: UUID,
         content: str,
@@ -516,7 +516,7 @@ class DebateRepository:
             or 0
         )
 
-        user = await self.add(
+        user = await self.insert_entity(
             ChatMessage(
                 chat_id=chat.id,
                 sequence_no=last + 1,
@@ -530,7 +530,7 @@ class DebateRepository:
             )
         )
 
-        response = await self.add(
+        response = await self.insert_entity(
             ChatMessage(
                 chat_id=chat.id,
                 sequence_no=last + 2,

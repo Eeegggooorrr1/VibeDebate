@@ -117,6 +117,6 @@ async def test_deepseek_outage_and_invalid_structured_result():
             _env_file=None,
         )
         with pytest.raises(AIError, match="structured"):
-            await build_intelligence(DeepSeekProvider(settings, client), settings).plan(
+            await build_intelligence(DeepSeekProvider(settings, client), settings).generate_debate_plan(
                 {}
             )

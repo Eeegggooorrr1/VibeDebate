@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from vibedebate.models.analysis import MessageAnalysis
 from vibedebate.models.debate import ChatMessage, DebateChat
-from vibedebate.repositories.automatic import recent_debates
+from vibedebate.repositories.debates.automatic import recent_debates
 from vibedebate.schemas.internal.automatic import PracticeSample
 
 

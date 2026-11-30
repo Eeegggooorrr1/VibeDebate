@@ -2,6 +2,7 @@ import { request, ApiError, weeklyLimitMessage } from "./http";
 import { accessToken, endSession } from "../auth/session";
 import { environment } from "../config/environment";
 import type { Message, MessageAnalysis } from "./debate-contracts";
+import { findAIRefusal, publishAIRefusal } from "./ai-refusals";
 
 export async function fetchAnalyses(
   chatId: string,
@@ -53,20 +54,20 @@ export const post = <T>(path: string, body: unknown) =>
 export const failure = (e: unknown) => {
   if (e instanceof ApiError)
     return (
+      findAIRefusal(e.code)?.message ||
       (
         {
           invalid_reply_target:
             "Выберите завершённое сообщение оппонента в этом чате.",
           chat_busy: "Оппонент ещё отвечает. Дождитесь завершения ответа.",
           ai_not_configured: "Сервис ИИ пока не настроен.",
-          ai_content_blocked:
-            "Эта тема или запрос недоступны по правилам сервиса.",
           context_limit_exceeded:
             "Контекст чата заполнен. Создайте новую подтему.",
           ai_timeout: "Оппонент не ответил вовремя. Попробуйте позже.",
           usage_limit_reached: weeklyLimitMessage,
         } as Record<string, string>
-      )[e.code] || e.message
+      )[e.code] ||
+      e.message
     );
   return e instanceof Error ? e.message : "Не удалось выполнить запрос.";
 };
@@ -168,6 +169,7 @@ export async function sendTurn(
   if (!response.ok) {
     if (response.status === 401) endSession();
     const data = await response.json().catch(() => ({}));
+    if (!signal.aborted) publishAIRefusal(data.error?.code);
     throw new ApiError(
       response.status,
       data.error?.code || "request_failed",
@@ -175,7 +177,10 @@ export async function sendTurn(
     );
   }
   if (!response.body) throw new Error("Поток ответа недоступен.");
-  await readEvents(response.body, onEvent);
+  await readEvents(response.body, (event, data) => {
+    if (event === "error" && !signal.aborted) publishAIRefusal(data.code);
+    onEvent(event, data);
+  });
 }
 export function mergeMessage(messages: Message[], message: Message) {
   const index = messages.findIndex((m) => m.id === message.id);

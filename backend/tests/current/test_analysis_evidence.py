@@ -190,7 +190,7 @@ async def test_analyzer_uses_summary_only_for_retrieval_not_as_evaluated_evidenc
     compression = SimpleNamespace(
         repository=SimpleNamespace(load=AsyncMock(return_value=state)),
         builder=ChatContextBuilder(prompts),
-        prepare=AsyncMock(
+        prepare_compressed_context=AsyncMock(
             return_value=ContextWindow(
                 [AIMessage(role="system", content=marker)]
                 + [AIMessage(role=m.role, content=m.content) for m in history],
@@ -199,7 +199,7 @@ async def test_analyzer_uses_summary_only_for_retrieval_not_as_evaluated_evidenc
         ),
     )
     grounding = SimpleNamespace(
-        enrich=AsyncMock(side_effect=lambda messages, *args: messages)
+        attach_analysis_evidence=AsyncMock(side_effect=lambda messages, *args: messages)
     )
     service = AnalysisService(
         factory,
@@ -213,8 +213,8 @@ async def test_analyzer_uses_summary_only_for_retrieval_not_as_evaluated_evidenc
         AnalysisWorkerSettings(),
         UsageQuota(),
     )
-    context = await service._analysis_context(message.id)
+    context = await service._load_analysis_context(message.id)
     assert context.messages[-1].content == "Actual argument"
     assert context.messages[-2].content == "Actual objection"
     assert all(marker not in item.content for item in context.messages)
-    assert grounding.enrich.call_args.args[2] == state
+    assert grounding.attach_analysis_evidence.call_args.args[2] == state

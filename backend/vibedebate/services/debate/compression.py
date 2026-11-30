@@ -7,7 +7,7 @@ from vibedebate.ai.summary.dto import SummaryState, ContextWindow
 from vibedebate.ai.summary.policy import ContextCompressionPolicy
 from vibedebate.ai.summary.service import ContextSummarizer
 from vibedebate.ai.usage.context import AIUsageContext
-from vibedebate.repositories.context_summary import ChatContextSummaryRepository
+from vibedebate.repositories.debates.context_summary import ChatContextSummaryRepository
 
 
 @dataclass
@@ -18,7 +18,7 @@ class ContextCompressionService:
     builder: ChatContextBuilder
     usage: AIUsageContext
 
-    async def prepare(
+    async def prepare_compressed_context(
         self,
         chat_id,
         owner,
@@ -40,7 +40,7 @@ class ContextCompressionService:
                 for m in history
                 if not state or m.sequence_no > state.covered_through_sequence_no
             ]
-            messages = self.builder.build(history, state)
+            messages = self.builder.build_prompt_history(history, state)
             if not self.policy.should_compress(prefix + messages, len(tail)):
                 return ContextWindow(messages, state)
             candidates = tail[: -self.policy.settings.compression_keep_messages]
@@ -93,7 +93,7 @@ class ContextCompressionService:
                     current
                     and current.covered_through_sequence_no < history[-1].sequence_no
                 ):
-                    return ContextWindow(self.builder.build(history, current), current)
+                    return ContextWindow(self.builder.build_prompt_history(history, current), current)
                 persist = False
             state = SummaryState(
                 summary=summary,

@@ -8,7 +8,7 @@ from .dto import SummaryState
 class ChatContextBuilder:
     prompts: PromptRenderer
 
-    def tail(self, history, state: SummaryState | None) -> list[AIMessage]:
+    def build_unsummarized_messages(self, history, state: SummaryState | None) -> list[AIMessage]:
         boundary = (
             state.covered_through_sequence_no
             if state
@@ -22,8 +22,8 @@ class ChatContextBuilder:
             if message.sequence_no > boundary
         ]
 
-    def build(self, history, state: SummaryState | None) -> list[AIMessage]:
-        tail = self.tail(history, state)
+    def build_prompt_history(self, history, state: SummaryState | None) -> list[AIMessage]:
+        tail = self.build_unsummarized_messages(history, state)
         if (
             state
             and history

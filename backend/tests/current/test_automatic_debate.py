@@ -20,7 +20,7 @@ from vibedebate.models.analysis import MessageAnalysis
 from vibedebate.models.catalog import Topic
 from vibedebate.models.debate import ChatMessage, Debate, DebateChat
 from vibedebate.models.user import User
-from vibedebate.repositories.debate import DebateRepository
+from vibedebate.repositories.debates.repository import DebateRepository
 from vibedebate.schemas.internal.automatic import AutomaticTopic
 from vibedebate.services.debate.automatic_policy import (
     AutomaticTopicPolicy,
@@ -139,9 +139,9 @@ async def test_automatic_options_cold_start_adaptation_and_confirmation(
             assert profile.status_code == 200
             async with transaction(factory) as session:
                 repo = DebateRepository(session)
-                persona = await repo.persona(None, 1)
+                persona = await repo.get_available_opponent(None, 1)
                 for index in range(2):
-                    debate = await repo.add(
+                    debate = await repo.insert_entity(
                         Debate(
                             user_id=user_id,
                             mode="advanced",
@@ -152,7 +152,7 @@ async def test_automatic_options_cold_start_adaptation_and_confirmation(
                         )
                     )
                     for level, score in [(1, 85), (2, 80), (3, 45)]:
-                        chat = await repo.add(
+                        chat = await repo.insert_entity(
                             DebateChat(
                                 debate_id=debate.id,
                                 user_id=user_id,
@@ -166,7 +166,7 @@ async def test_automatic_options_cold_start_adaptation_and_confirmation(
                             )
                         )
                         for sequence in range(1, 7):
-                            message = await repo.add(
+                            message = await repo.insert_entity(
                                 ChatMessage(
                                     chat_id=chat.id,
                                     sequence_no=sequence,

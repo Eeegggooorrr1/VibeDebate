@@ -7,7 +7,7 @@ class PersonaRegistry:
         self.settings = settings
         self.profiles = {profile.key: profile for profile in settings.profiles}
 
-    def profile(self, style: str) -> PersonaProfile:
+    def get_persona_profile(self, style: str) -> PersonaProfile:
         return self.profiles.get(style, self.profiles[self.settings.basic_key])
 
     def identity_template(self, profile: PersonaProfile) -> str | None:
@@ -22,9 +22,9 @@ class PersonaRegistry:
             raise ValueError("Unsupported opponent difficulty")
         return f"{self.settings.root}/{profile.key}/levels/{level}.jinja"
 
-    def context(self, configuration: dict) -> dict[str, str]:
+    def build_persona_prompt_context(self, configuration: dict) -> dict[str, str]:
         return {
-            "style": self.profile(
+            "style": self.get_persona_profile(
                 configuration.get("style", self.settings.basic_key)
             ).key
         }

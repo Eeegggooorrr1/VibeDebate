@@ -12,7 +12,7 @@ class ReplyReferenceRenderer:
     settings: PromptSettings
     prompts: PromptRenderer
 
-    def messages(self, message_id: UUID | None, content: str | None) -> list[AIMessage]:
+    def build_reply_reference_messages(self, message_id: UUID | None, content: str | None) -> list[AIMessage]:
         if message_id is None or content is None:
             return []
 

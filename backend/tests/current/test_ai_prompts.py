@@ -121,7 +121,7 @@ async def test_analysis_computes_score_and_rejects_invented_quotes():
         )
     )
     messages = [AIMessage(role="user", content="Actual argument")]
-    assert (await analyzer.analyze(messages)).overall_score == 75
+    assert (await analyzer.evaluate_message(messages)).overall_score == 75
     data["issues"] = [
         dict(
             type="contradiction",
@@ -133,16 +133,21 @@ async def test_analysis_computes_score_and_rejects_invented_quotes():
         )
     ]
     with pytest.raises(AIError):
-        await analyzer.analyze(messages)
+        await analyzer.evaluate_message(messages)
 
 
 @pytest.mark.asyncio
-async def test_manual_defense_excludes_conflicting_global_position():
+async def test_manual_defense_keeps_global_positions_for_subtopic_validation():
     captured = []
 
     class Fake(AIProvider):
         async def complete(self, messages, *, json_output=False, options=None):
-            captured.append(json.loads(messages[-1].content))
+            context = json.loads(messages[-1].content)
+            captured.append(context)
+            if "candidate" in context:
+                return AIResult(
+                    content='{"candidate_conclusion":"Claim","input_refusal":null,"candidate_refusal":null}'
+                )
             return AIResult(
                 content=json.dumps(
                     dict(
@@ -164,7 +169,7 @@ async def test_manual_defense_excludes_conflicting_global_position():
             _env_file=None,
         ),
     )
-    await intelligence.seed(
+    await intelligence.generate_chat_seed(
         dict(
             side="defense",
             title="Support X",
@@ -176,7 +181,8 @@ async def test_manual_defense_excludes_conflicting_global_position():
         )
     )
     context = captured[0]
-    assert context["ai_thesis"] == "Support X\nOnly when Y"
-    assert (
-        not {"user_position", "opponent_position", "existing_topics"} & context.keys()
-    )
+    assert context["title"] == "Support X"
+    assert context["description"] == "Only when Y"
+    assert context["other_position"] == "Support X"
+    assert context["assigned_position"] == "Reject X"
+    assert "existing_topics" not in context

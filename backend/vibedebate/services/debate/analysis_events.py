@@ -27,7 +27,7 @@ class AnalysisEvents:
             defaultdict(set)
         )
 
-    async def listen(self) -> None:
+    async def listen_for_analysis_notifications(self) -> None:
         while True:
             try:
                 async with self.engine.connect() as connection:
@@ -39,14 +39,14 @@ class AnalysisEvents:
 
                     raw.add_termination_listener(terminated)
                     try:
-                        await raw.add_listener(ANALYSIS_EVENT_CHANNEL, self._receive)
+                        await raw.add_listener(ANALYSIS_EVENT_CHANNEL, self._dispatch_analysis_notification)
                         self.connected = True
                         await closed.wait()
                     finally:
                         raw.remove_termination_listener(terminated)
                         if not raw.is_closed():
                             await raw.remove_listener(
-                                ANALYSIS_EVENT_CHANNEL, self._receive
+                                ANALYSIS_EVENT_CHANNEL, self._dispatch_analysis_notification
                             )
             except Exception:
                 logger.warning("Analysis event listener disconnected", exc_info=True)
@@ -58,7 +58,7 @@ class AnalysisEvents:
 
             await asyncio.sleep(self.settings.listener_retry_seconds)
 
-    def _receive(self, _connection, _pid, _channel, payload):
+    def _dispatch_analysis_notification(self, _connection, _pid, _channel, payload):
         try:
             event = AnalysisEvent.model_validate_json(payload)
         except ValidationError:
@@ -75,12 +75,12 @@ class AnalysisEvents:
             queue.get_nowait()
         queue.put_nowait(None)
 
-    def stream(self, chat_id: UUID, expires_at: int | None) -> AsyncIterator[str]:
+    def stream_chat_analysis_events(self, chat_id: UUID, expires_at: int | None) -> AsyncIterator[str]:
         if not self.connected:
             raise ServiceUnavailableError("Analysis stream unavailable")
-        return self._stream(chat_id, expires_at)
+        return self._iterate_chat_analysis_events(chat_id, expires_at)
 
-    async def _stream(self, chat_id: UUID, expires_at: int | None) -> AsyncIterator[str]:
+    async def _iterate_chat_analysis_events(self, chat_id: UUID, expires_at: int | None) -> AsyncIterator[str]:
         duration = self.settings.stream_duration_seconds
         if expires_at is not None:
             duration = min(duration, expires_at - time())

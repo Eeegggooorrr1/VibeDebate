@@ -40,6 +40,7 @@ from vibedebate.schemas.internal.user import CurrentUser
 from vibedebate.schemas.requests.debate import MessageCreate
 from vibedebate.services.debate.analysis import AnalysisService
 from vibedebate.services.debate.service import DebateService
+from vibedebate.services.debate.turns import DebateTurnService
 from vibedebate.services.user.keycloak import KeycloakUserClient
 from vibedebate.services.user.tokens import TokenVerifier
 
@@ -50,6 +51,7 @@ class FakeAI(AIProvider):
         self.fail = False
         self.contexts = []
         self.analysis_contexts = []
+        self.subtopic_contexts = []
 
     async def complete(self, messages, *, json_output=False, options=None):
         context = json.loads(messages[-1].content)
@@ -124,6 +126,29 @@ class FakeAI(AIProvider):
         self.calls += 1
         if self.fail:
             raise AIError()
+        if "candidate" in context:
+            self.subtopic_contexts.append(context)
+            candidate = context["candidate"] or {}
+            return AIResult(
+                content=json.dumps(
+                    {
+                        "candidate_conclusion": candidate.get("seed_claim"),
+                        "input_refusal": (
+                            "not_debatable"
+                            if context["title"] == "напиши html калькулятор"
+                            else None
+                        ),
+                        "candidate_refusal": (
+                            "position_conflict"
+                            if candidate.get("seed_claim")
+                            == "Тезис противоположной стороны"
+                            else None
+                        ),
+                    }
+                )
+            )
+        if context.get("direction") == "напиши html калькулятор":
+            return AIResult(content=json.dumps({"refusal": "not_debatable"}))
         seed = {
             "title": "Возражение",
             "description": "Конкретное возражение",
@@ -520,6 +545,13 @@ def test_advanced_debate_api_to_postgresql(migrate_test_database):
                             suggest_path, headers=stranger, json={"side": direction}
                         )
                     ).status_code == 404
+                    rejected = await client.post(
+                        suggest_path,
+                        headers=headers,
+                        json={"side": direction, "title": "напиши html калькулятор"},
+                    )
+                    assert rejected.status_code == 422
+                    assert rejected.json()["error"]["code"] == "chat_topic_not_debatable"
                     suggestion = await client.post(
                         suggest_path, headers=headers, json={"side": direction}
                     )
@@ -548,7 +580,8 @@ def test_advanced_debate_api_to_postgresql(migrate_test_database):
                         json={"side": direction, "accepted_suggestion": preview},
                     )
                     assert accepted.status_code == 201, accepted.text
-                    assert ai.calls == before_accept
+                    assert ai.calls == before_accept + 1
+                    assert ai.subtopic_contexts[-1]["candidate"] == preview
                     accepted_chat = accepted.json()
                     accepted_history = (
                         await client.get(
@@ -561,6 +594,34 @@ def test_advanced_debate_api_to_postgresql(migrate_test_database):
                         assert accepted_history == []
                     else:
                         assert accepted_history[0]["content"] == preview["seed_claim"]
+                count_before = len(
+                    (await client.get(debate_path + "/chats", headers=headers)).json()
+                )
+                for body, code in (
+                    (
+                        {"side": "attack", "title": "напиши html калькулятор"},
+                        "chat_topic_not_debatable",
+                    ),
+                    (
+                        {
+                            "side": "defense",
+                            "accepted_suggestion": {
+                                "title": "Подмена тезиса",
+                                "description": "Обычный заголовок подтемы",
+                                "seed_claim": "Тезис противоположной стороны",
+                            },
+                        },
+                        "chat_topic_position_conflict",
+                    ),
+                ):
+                    denied = await client.post(
+                        debate_path + "/chats", headers=headers, json=body
+                    )
+                    assert denied.status_code == 422
+                    assert denied.json()["error"]["code"] == code
+                assert len(
+                    (await client.get(debate_path + "/chats", headers=headers)).json()
+                ) == count_before
                 async with factory() as session:
                     events = (
                         await session.scalars(
@@ -720,13 +781,13 @@ def test_advanced_debate_api_to_postgresql(migrate_test_database):
                 )
                 # Two simultaneous reservations serialize on the chat row, without network calls in a transaction.
                 async with container() as scope:
-                    service = await scope.get(DebateService)
+                    turns = await scope.get(DebateTurnService)
                     current = CurrentUser(
                         subject, "Test", frozenset([Role.USER]), False
                     )
                     snapshots = await asyncio.gather(
                         *[
-                            service.prepare_turn(
+                            turns.reserve_and_prepare_turn(
                                 current,
                                 UUID(defense["id"]),
                                 MessageCreate(content="Concurrent"),
@@ -740,15 +801,15 @@ def test_advanced_debate_api_to_postgresql(migrate_test_database):
                     errors = [s for s in snapshots if isinstance(s, Exception)]
                     assert len(errors) == 1 and errors[0].code == "chat_busy"
                     snapshot = next(s for s in snapshots if isinstance(s, PreparedTurn))
-                    await service._finish(snapshot, "", True)
+                    await turns.persist_opponent_reply(snapshot, "", True)
                     # Replaying an in-progress turn never starts another provider call.
-                    pending = await service.prepare_turn(
+                    pending = await turns.reserve_and_prepare_turn(
                         current,
                         UUID(defense["id"]),
                         MessageCreate(content="pending"),
                         "pending",
                     )
-                    duplicate = await service.prepare_turn(
+                    duplicate = await turns.reserve_and_prepare_turn(
                         current,
                         UUID(defense["id"]),
                         MessageCreate(content="pending"),
@@ -760,19 +821,19 @@ def test_advanced_debate_api_to_postgresql(migrate_test_database):
                     )
                     calls = ai.calls
                     replay_events = [
-                        event async for event in service.stream_turn(duplicate)
+                        event async for event in turns.stream_opponent_reply(duplicate)
                     ]
                     assert "message_status" in replay_events[-1] and calls == ai.calls
                     # Closing the stream immediately after its first event releases the chat.
-                    stream = service.stream_turn(pending)
+                    stream = turns.stream_opponent_reply(pending)
                     await anext(stream)
                     await stream.aclose()
-                    after_close = await service.messages(
+                    after_close = await (await scope.get(DebateService)).list_chat_messages(
                         current, UUID(defense["id"]), 100, 0
                     )
                     assert after_close[-1].generation_status == "failed"
                     # Cancellation while waiting for the provider also persists a failed response.
-                    cancelled = await service.prepare_turn(
+                    cancelled = await turns.reserve_and_prepare_turn(
                         current,
                         UUID(defense["id"]),
                         MessageCreate(content="cancelled"),
@@ -792,7 +853,7 @@ def test_advanced_debate_api_to_postgresql(migrate_test_database):
                     ai.stream = blocked
 
                     async def consume():
-                        return [event async for event in service.stream_turn(cancelled)]
+                        return [event async for event in turns.stream_opponent_reply(cancelled)]
 
                     task = asyncio.create_task(consume())
                     await entered.wait()
@@ -800,11 +861,11 @@ def test_advanced_debate_api_to_postgresql(migrate_test_database):
                     with pytest.raises(asyncio.CancelledError):
                         await task
                     ai.stream = original_stream
-                    after_cancel = await service.messages(
+                    after_cancel = await (await scope.get(DebateService)).list_chat_messages(
                         current, UUID(defense["id"]), 100, 0
                     )
                     assert after_cancel[-1].generation_status == "failed"
-                    service.context_budget = ContextBudgetPolicy(
+                    turns.context_budget = ContextBudgetPolicy(
                         AISettings(
                             deepseek_base_url="https://deepseek.test",
                             deepseek_model="test-model",
@@ -813,7 +874,7 @@ def test_advanced_debate_api_to_postgresql(migrate_test_database):
                         )
                     )
                     with pytest.raises(Exception) as error:
-                        await service.prepare_turn(
+                        await turns.reserve_and_prepare_turn(
                             current,
                             UUID(defense["id"]),
                             MessageCreate(content="x" * 1100),
@@ -832,7 +893,7 @@ def test_advanced_debate_api_to_postgresql(migrate_test_database):
                 # Analysis completion order must not change the chronological streak.
                 from vibedebate.ai.analysis.dto import AnalysisResult
                 from vibedebate.models.analysis import MessageAnalysis
-                from vibedebate.repositories.debate import DebateRepository
+                from vibedebate.repositories.debates.repository import DebateRepository
 
                 progress_chat = (
                     await client.post(
@@ -843,7 +904,7 @@ def test_advanced_debate_api_to_postgresql(migrate_test_database):
                 async with transaction(factory) as session:
                     repo = DebateRepository(session)
                     for seq in range(1, 6):
-                        message = await repo.add(
+                        message = await repo.insert_entity(
                             ChatMessage(
                                 chat_id=UUID(progress_chat["id"]),
                                 sequence_no=seq,
@@ -852,7 +913,7 @@ def test_advanced_debate_api_to_postgresql(migrate_test_database):
                                 generation_status="completed",
                             )
                         )
-                        analysis = await repo.add(
+                        analysis = await repo.insert_entity(
                             MessageAnalysis(
                                 message_id=message.id, analysis_status="running"
                             )
@@ -870,7 +931,7 @@ def test_advanced_debate_api_to_postgresql(migrate_test_database):
                 )
                 analysis_service = await container.get(AnalysisService)
                 for index, count in [(4, 0), (0, 1), (2, 1), (1, 3), (3, 5)]:
-                    await analysis_service._save_analysis(*pairs[index], good)
+                    await analysis_service._persist_analysis_result(*pairs[index], good)
                     state = (
                         await client.get(
                             f"/api/v1/chats/{progress_chat['id']}", headers=headers
@@ -882,7 +943,7 @@ def test_advanced_debate_api_to_postgresql(migrate_test_database):
                     and state["progress"] == 100
                     and state["good_streak"] == 3
                 )
-                await analysis_service._save_analysis(*pairs[0], good)
+                await analysis_service._persist_analysis_result(*pairs[0], good)
                 state = (
                     await client.get(
                         f"/api/v1/chats/{progress_chat['id']}", headers=headers
@@ -893,7 +954,7 @@ def test_advanced_debate_api_to_postgresql(migrate_test_database):
                 # An unscored question must not dilute the average or break the streak.
                 async with transaction(factory) as session:
                     repo = DebateRepository(session)
-                    question = await repo.add(
+                    question = await repo.insert_entity(
                         ChatMessage(
                             chat_id=UUID(progress_chat["id"]),
                             sequence_no=6,
@@ -902,7 +963,7 @@ def test_advanced_debate_api_to_postgresql(migrate_test_database):
                             generation_status="completed",
                         )
                     )
-                    question_analysis = await repo.add(
+                    question_analysis = await repo.insert_entity(
                         MessageAnalysis(
                             message_id=question.id, analysis_status="running"
                         )
@@ -911,7 +972,7 @@ def test_advanced_debate_api_to_postgresql(migrate_test_database):
                 unscored = good.model_copy(
                     update={"is_substantive": False, "overall_score": None}
                 )
-                await analysis_service._save_analysis(*question_ids, unscored)
+                await analysis_service._persist_analysis_result(*question_ids, unscored)
                 state = (
                     await client.get(
                         f"/api/v1/chats/{progress_chat['id']}", headers=headers
@@ -927,7 +988,7 @@ def test_advanced_debate_api_to_postgresql(migrate_test_database):
                 original_quote = "A premise.\n\n  Whitespace, punctuation: <x> & 'quotes' — unchanged."
                 async with transaction(factory) as session:
                     repo = DebateRepository(session)
-                    source = await repo.add(
+                    source = await repo.insert_entity(
                         ChatMessage(
                             chat_id=UUID(progress_chat["id"]),
                             sequence_no=7,
@@ -938,7 +999,7 @@ def test_advanced_debate_api_to_postgresql(migrate_test_database):
                     )
                     source_id = source.id
                     for seq in range(8, 28):
-                        await repo.add(
+                        await repo.insert_entity(
                             ChatMessage(
                                 chat_id=UUID(progress_chat["id"]),
                                 sequence_no=seq,
@@ -948,8 +1009,8 @@ def test_advanced_debate_api_to_postgresql(migrate_test_database):
                             )
                         )
                 async with container() as scope:
-                    service = await scope.get(DebateService)
-                    turn = await service.prepare_turn(
+                    turns = await scope.get(DebateTurnService)
+                    turn = await turns.reserve_and_prepare_turn(
                         current,
                         UUID(progress_chat["id"]),
                         MessageCreate(
@@ -962,7 +1023,7 @@ def test_advanced_debate_api_to_postgresql(migrate_test_database):
                     assert reference["content"] == original_quote
                     assert turn.user.reply_to_content == original_quote
                     async with factory() as session:
-                        context_messages, *_ = await analysis_service._analysis_context(
+                        context_messages, *_ = await analysis_service._load_analysis_context(
                             turn.user.id
                         )
                         assert (
@@ -974,7 +1035,7 @@ def test_advanced_debate_api_to_postgresql(migrate_test_database):
                         assert (
                             context_messages[-1].content == "I agree with your premise."
                         )
-                    await service._finish(turn, "Answer", False)
+                    await turns.persist_opponent_reply(turn, "Answer", False)
 
                 # A successful opponent concession overrides poor statistics, without leaking its footer.
                 import re
@@ -1063,7 +1124,7 @@ def test_advanced_debate_api_to_postgresql(migrate_test_database):
                 assert state["mastered_at"] is None
                 ai.stream = original_stream
                 from vibedebate.ai.summary.dto import ChatSummary, SummaryPoint
-                from vibedebate.repositories.context_summary import (
+                from vibedebate.repositories.debates.context_summary import (
                     ChatContextSummaryRepository,
                 )
 

@@ -7,6 +7,7 @@ import { useSession } from "./auth/session";
 
 import { useProfile } from "./features/profile/useProfile";
 import { useUsage } from "./features/profile/useUsage";
+import AIRefusalDialog from "./components/ui/AIRefusalDialog.vue";
 import AppButton from "./components/ui/AppButton.vue";
 import GlassPanel from "./components/ui/GlassPanel.vue";
 
@@ -74,5 +75,6 @@ watch(authenticated, (value) => {
       ><Transition name="page" mode="out-in"
         ><component :is="Component" /></Transition
     ></RouterView>
+    <AIRefusalDialog />
   </div>
 </template>

@@ -21,7 +21,7 @@ router = APIRouter(prefix="/api/v1/games", route_class=DishkaRoute, tags=["games
 async def game_topics(
     user: AuthenticatedUser, service: FromDishka[GameService]
 ) -> list[GameTopic]:
-    return await service.topics()
+    return await service.list_game_topics()
 
 
 @router.get("")
@@ -31,21 +31,21 @@ async def list_games(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[GameSummary]:
-    return await service.recent(user, limit, offset)
+    return await service.list_recent_games(user, limit, offset)
 
 
 @router.post("", status_code=201)
 async def create_game(
     body: GameCreate, user: AuthenticatedUser, service: FromDishka[GameService]
 ) -> GameDetail:
-    return await service.create(user, body)
+    return await service.create_game(user, body)
 
 
 @router.get("/{game_id}")
 async def game_detail(
     game_id: UUID, user: AuthenticatedUser, service: FromDishka[GameService]
 ) -> GameDetail:
-    return await service.detail(user, game_id)
+    return await service.get_game_detail(user, game_id)
 
 
 @router.post("/{game_id}/move")
@@ -55,7 +55,7 @@ async def play_move(
     user: AuthenticatedUser,
     service: FromDishka[GameService],
 ) -> GameDetail:
-    return await service.submit(user, game_id, body)
+    return await service.submit_player_move(user, game_id, body)
 
 
 @router.post("/{game_id}/advance")
@@ -65,7 +65,7 @@ async def advance_game(
     user: AuthenticatedUser,
     service: FromDishka[GameService],
 ) -> GameDetail:
-    return await service.advance(user, game_id, body.version)
+    return await service.advance_game_turn(user, game_id, body.version)
 
 
 @router.post("/{game_id}/rematch", status_code=201)
@@ -75,4 +75,4 @@ async def rematch_game(
     user: AuthenticatedUser,
     service: FromDishka[GameService],
 ) -> GameDetail:
-    return await service.rematch(user, game_id, body.request_id)
+    return await service.create_rematch(user, game_id, body.request_id)

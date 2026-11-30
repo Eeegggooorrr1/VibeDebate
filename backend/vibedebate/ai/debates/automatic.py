@@ -17,7 +17,7 @@ class AutomaticDebateIntelligence:
     retry: AIRetryService
 
     @retry_ai_operation
-    async def propose(
+    async def generate_basic_debate_options(
         self, context: dict[str, Any], count: int
     ) -> list[AutomaticDebateDraft]:
         drafts, _ = await self.generation.generate(

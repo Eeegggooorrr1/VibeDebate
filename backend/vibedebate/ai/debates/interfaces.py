@@ -9,20 +9,24 @@ from .dto import DebatePlan, ChatSeed, ChatSuggestion
 class DebateIntelligence(ABC):
     @abstractmethod
     async def check_content(self, context: dict[str, Any]) -> None: ...
+
     @abstractmethod
-    async def plan(
+    async def check_subtopic(self, context: dict[str, Any]) -> None: ...
+
+    @abstractmethod
+    async def generate_debate_plan(
         self,
         context: dict[str, Any],
     ) -> tuple[DebatePlan, AIUsage]: ...
 
     @abstractmethod
-    async def seed(
+    async def generate_chat_seed(
         self,
         context: dict[str, Any],
     ) -> tuple[ChatSeed, AIUsage]: ...
 
     @abstractmethod
-    async def suggest(
+    async def generate_chat_subtopic(
         self,
         context: dict[str, Any],
     ) -> tuple[ChatSuggestion, AIUsage]: ...

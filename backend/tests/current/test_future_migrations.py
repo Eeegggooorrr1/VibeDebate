@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from vibedebate.core.config import DatabaseSettings
 from vibedebate.core.db import create_engine
-from vibedebate.repositories.user_questionnaire import UserQuestionnaireRepository
+from vibedebate.repositories.accounts.questionnaire import UserQuestionnaireRepository
 from vibedebate.schemas.requests.user import ProfileUpdate
 
 FUTURE_BASE_REVISION = "85498196512"

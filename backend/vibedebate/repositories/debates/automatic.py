@@ -24,7 +24,9 @@ def recent_debates(user_id: UUID, limit: int):
 class AutomaticDebateRepository:
     session: AsyncSession
 
-    async def practice(self, user_id: UUID, limit: int) -> list[PracticeSample]:
+    async def list_recent_practice_samples(
+        self, user_id: UUID, limit: int
+    ) -> list[PracticeSample]:
         recent = recent_debates(user_id, limit)
         rows = await self.session.execute(
             select(
@@ -64,7 +66,9 @@ class AutomaticDebateRepository:
             )
         )
 
-    async def topics(self, topic_id: UUID | None = None) -> list[AutomaticTopic]:
+    async def list_basic_debate_topics(
+        self, topic_id: UUID | None = None
+    ) -> list[AutomaticTopic]:
         query = (
             select(Topic, TopicCategory.name)
             .join(TopicCategory)

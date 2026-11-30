@@ -5,7 +5,7 @@ from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
 from vibedebate.core.config.cache import CacheSettings
-from vibedebate.repositories.cache import CacheRepository, CacheWrite
+from vibedebate.repositories.cache.interfaces import CacheRepository, CacheWrite
 
 from .scripts import RedisCacheScripts
 

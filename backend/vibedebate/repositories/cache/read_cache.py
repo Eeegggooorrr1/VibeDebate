@@ -8,7 +8,7 @@ from typing import Any, TypeVar
 from pydantic import TypeAdapter, ValidationError
 
 from vibedebate.core.config.cache import CacheSettings
-from vibedebate.repositories.cache import CacheRepository
+from vibedebate.repositories.cache.interfaces import CacheRepository
 
 T = TypeVar("T")
 

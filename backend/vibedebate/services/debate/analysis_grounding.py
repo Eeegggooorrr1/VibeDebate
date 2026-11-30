@@ -7,7 +7,7 @@ from vibedebate.ai.analysis.evidence import (
 )
 from vibedebate.ai.providers.dto import AIMessage
 from vibedebate.ai.summary.dto import SummaryState
-from vibedebate.repositories.analysis_evidence import AnalysisEvidenceRepository
+from vibedebate.repositories.debates.analysis_evidence import AnalysisEvidenceRepository
 
 
 @dataclass
@@ -16,7 +16,7 @@ class AnalysisGroundingService:
     policy: AnalysisEvidencePolicy
     renderer: AnalysisEvidenceRenderer
 
-    async def enrich(
+    async def attach_analysis_evidence(
         self,
         messages: list[AIMessage],
         chat_id: UUID,

@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 from vibedebate.core.config import DatabaseSettings
-from vibedebate.repositories.invalidation import publish_invalidations
+from vibedebate.repositories.cache.invalidation import publish_invalidations
 
 
 def create_engine(

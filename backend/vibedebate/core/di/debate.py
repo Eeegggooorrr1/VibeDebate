@@ -16,17 +16,17 @@ from vibedebate.ai.usage.context import AIUsageContext
 from vibedebate.core.config.analysis_worker import AnalysisWorkerSettings
 from vibedebate.core.config.automatic import AutomaticDebateSettings
 from vibedebate.core.config.skills import SkillsSettings
-from vibedebate.repositories.analysis_evidence import AnalysisEvidenceRepository
-from vibedebate.repositories.automatic import AutomaticDebateRepository
-from vibedebate.repositories.skills import SkillsRepository
-from vibedebate.repositories.cached import ReadCache
-from vibedebate.repositories.chat_reads import (
+from vibedebate.repositories.debates.analysis_evidence import AnalysisEvidenceRepository
+from vibedebate.repositories.debates.automatic import AutomaticDebateRepository
+from vibedebate.repositories.accounts.skills import SkillsRepository
+from vibedebate.repositories.cache.read_cache import ReadCache
+from vibedebate.repositories.debates.reads import (
     ChatReadRepository,
     CachedChatReadRepository,
     PostgresChatReadRepository,
 )
-from vibedebate.repositories.context_summary import ChatContextSummaryRepository
-from vibedebate.repositories.turn_context import TurnContextRepositoryFactory
+from vibedebate.repositories.debates.context_summary import ChatContextSummaryRepository
+from vibedebate.repositories.debates.turn_context import TurnContextRepositoryFactory
 from vibedebate.services.debate.analysis import AnalysisService
 from vibedebate.services.debate.analysis_events import AnalysisEvents
 from vibedebate.services.debate.analysis_grounding import AnalysisGroundingService
@@ -39,6 +39,10 @@ from vibedebate.services.debate.automatic_policy import (
 from vibedebate.services.debate.compression import ContextCompressionService
 from vibedebate.services.debate.exercises import ExerciseService
 from vibedebate.services.debate.progression import ChatProgressPolicy
+from vibedebate.services.debate.creation import DebateCreationService
+from vibedebate.services.debate.queries import DebateQueryService
+from vibedebate.services.debate.archiving import DebateArchiveService
+from vibedebate.services.debate.turns import DebateTurnService
 from vibedebate.services.debate.service import DebateService
 from vibedebate.services.usage import UsageQuota
 from vibedebate.services.user.skills import UserSkillsService
@@ -87,6 +91,10 @@ class DebateProvider(AIProviderRegistry):
         return ChatProgressPolicy()
 
     exercises = provide(ExerciseService, scope=Scope.REQUEST)
+    creation = provide(DebateCreationService, scope=Scope.REQUEST)
+    queries = provide(DebateQueryService, scope=Scope.REQUEST)
+    archives = provide(DebateArchiveService, scope=Scope.REQUEST)
+    turns = provide(DebateTurnService, scope=Scope.REQUEST)
     service = provide(DebateService, scope=Scope.REQUEST)
 
     @provide(scope=Scope.APP)

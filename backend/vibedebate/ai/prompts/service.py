@@ -86,7 +86,7 @@ class PromptRenderer:
                 "style", self.personas.settings.basic_key
             )
             difficulty = context.get("difficulty", 1)
-            profile = self.personas.profile(style)
+            profile = self.personas.get_persona_profile(style)
             variables.update(
                 persona_template=self.personas.identity_template(profile),
                 difficulty_template=self.personas.difficulty_template(
@@ -114,6 +114,11 @@ class PromptRenderer:
         self,
         context: dict[str, Any],
     ) -> AIMessage:
+        turn_context = dict(context)
+        assigned_position = turn_context.pop("opponent_position", "")
         return AIMessage(
-            role="system", content=self.render_task("opponent", context=context)
+            role="system",
+            content=self.render_task(
+                "opponent", context=turn_context, assigned_position=assigned_position
+            ),
         )

@@ -15,7 +15,7 @@ from vibedebate.schemas.responses.game import GameRound, GameSummary, GameVerdic
 class GameRepository:
     session: AsyncSession
 
-    async def find(
+    async def find_owned_game(
         self, user_id: UUID, game_id: UUID, *, locked: bool = False
     ) -> DebateGame | None:
         query = select(DebateGame).where(
@@ -23,15 +23,17 @@ class GameRepository:
         )
         return await self.session.scalar(query.with_for_update() if locked else query)
 
-    async def get(
+    async def get_owned_game(
         self, user_id: UUID, game_id: UUID, *, locked: bool = False
     ) -> DebateGame:
-        game = await self.find(user_id, game_id, locked=locked)
+        game = await self.find_owned_game(user_id, game_id, locked=locked)
         if game is None:
             raise NotFoundError(code="game_not_found")
         return game
 
-    async def recent(self, user_id: UUID, limit: int, offset: int) -> list[GameSummary]:
+    async def list_recent_games(
+        self, user_id: UUID, limit: int, offset: int
+    ) -> list[GameSummary]:
         query = (
             select(
                 DebateGame.id,
@@ -49,21 +51,21 @@ class GameRepository:
             GameSummary(**row) for row in (await self.session.execute(query)).mappings()
         ]
 
-    async def create(self, user_id: UUID, game_id: UUID, **values) -> DebateGame:
+    async def insert_game(self, user_id: UUID, game_id: UUID, **values) -> DebateGame:
         await self.session.execute(
             insert(DebateGame)
             .values(id=game_id, user_id=user_id, **values)
             .on_conflict_do_nothing(index_elements=[DebateGame.id])
         )
-        return await self.get(user_id, game_id)
+        return await self.get_owned_game(user_id, game_id)
 
     @staticmethod
-    def reserve(game: DebateGame, token: UUID, until: datetime) -> None:
+    def reserve_game_update(game: DebateGame, token: UUID, until: datetime) -> None:
         game.lease_token = token
         game.lease_until = until
 
     @staticmethod
-    def release(game: DebateGame, token: UUID) -> bool:
+    def release_game_update(game: DebateGame, token: UUID) -> bool:
         if game.lease_token != token:
             return False
         game.lease_token = None

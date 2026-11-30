@@ -14,6 +14,7 @@ from tests_helpers import policy_provider
 from vibedebate.ai.config import AISettings
 from vibedebate.ai.content_policy.exceptions import AIContentBlockedError
 from vibedebate.ai.debates.dto import ChatSeed
+from vibedebate.ai.debates.exceptions import SubtopicRejectedError
 from vibedebate.ai.providers.deepseek.service import DeepSeekProvider
 from vibedebate.ai.providers.dto import AIMessage, AIResult, AIChunk, AIUsage
 from vibedebate.ai.providers.exceptions import (
@@ -96,7 +97,7 @@ async def test_retry_count_is_extra_attempts_and_records_every_call(retries, exp
     ai = build_intelligence(provider, settings(ai_retry_count=retries))
     with context.scope(uuid4(), "test"):
         with pytest.raises(AIInvalidResponseError):
-            await ai.seed({"side": "attack"})
+            await ai.generate_chat_seed({"side": "attack"})
     assert source.calls == expected
     assert provider._record.await_count == expected
     if retries:
@@ -109,7 +110,7 @@ async def test_transient_then_invalid_then_valid_uses_single_budget():
         dict(title="Title", description="Description", seed_claim="Claim")
     )
     source = Scripted([AITransientError(), "{}", good])
-    result, _ = await build_intelligence(source, settings()).seed({"side": "attack"})
+    result, _ = await build_intelligence(source, settings()).generate_chat_seed({"side": "attack"})
     assert result.title == "Title"
     assert source.calls == 3
 
@@ -138,11 +139,59 @@ async def test_refusal_is_terminal_and_preserves_usage(configured_policy):
     source = Scripted(['{"content_blocked":true}'])
     provider = policy_provider(source)
     with pytest.raises(AIContentBlockedError) as error:
-        await build_intelligence(provider, settings()).seed({"side": "attack"})
+        await build_intelligence(provider, settings()).generate_chat_seed({"side": "attack"})
     assert source.calls == 1
     assert error.value.usage.input_tokens == 10
     assert "Перечень запретов" in source.requests[0][0].content
     assert source.requests[0][-1].role == "user"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "operation,side,reason",
+    [
+        ("generate_chat_subtopic", "attack", "not_debatable"),
+        ("generate_chat_subtopic", "defense", "unrelated"),
+        ("generate_chat_seed", "defense", "position_conflict"),
+        ("check_subtopic", "defense", "position_conflict"),
+    ],
+)
+async def test_subtopic_refusal_stops_without_retry(operation, side, reason):
+    refusal = (
+        {
+            "candidate_conclusion": "Wrong side",
+            "input_refusal": None,
+            "candidate_refusal": reason,
+        }
+        if operation == "check_subtopic"
+        else {"refusal": reason}
+    )
+    source = Scripted([json.dumps(refusal)])
+    intelligence = build_intelligence(source, settings())
+    with pytest.raises(SubtopicRejectedError) as error:
+        await getattr(intelligence, operation)({"side": side})
+    assert error.value.status_code == 422
+    assert error.value.code == f"chat_topic_{reason}"
+    assert source.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_suggestion_retries_when_generated_thesis_conflicts_with_position():
+    bad = {"title": "Topic", "description": "Description", "seed_claim": "Wrong side"}
+    good = {**bad, "seed_claim": "Assigned side"}
+    source = Scripted(
+        [
+            json.dumps(bad),
+            '{"candidate_conclusion":"Wrong side","input_refusal":null,"candidate_refusal":"position_conflict"}',
+            json.dumps(good),
+            '{"candidate_conclusion":"Assigned side","input_refusal":null,"candidate_refusal":null}',
+        ]
+    )
+    result, _ = await build_intelligence(source, settings()).generate_chat_subtopic(
+        {"side": "defense", "opponent_position": "Assigned side"}
+    )
+    assert result.seed_claim == "Assigned side"
+    assert source.calls == 4
 
 
 @pytest.mark.asyncio
@@ -182,7 +231,7 @@ async def test_cancellation_does_not_consume_retry_attempts():
 
     source.complete = cancelled
     with pytest.raises(asyncio.CancelledError):
-        await build_intelligence(source, settings()).seed({"side": "attack"})
+        await build_intelligence(source, settings()).generate_chat_seed({"side": "attack"})
     assert source.calls == 1
 
 

@@ -5,8 +5,8 @@ from uuid import UUID
 
 from vibedebate.core.exceptions import AppError
 from vibedebate.models.enums import UserStatus
-from vibedebate.repositories.usage import UsageRepository
-from vibedebate.repositories.user import UserRepository
+from vibedebate.repositories.usage.quota import UsageRepository
+from vibedebate.repositories.accounts.user import UserRepository
 from vibedebate.schemas.internal.user import CurrentUser
 from vibedebate.schemas.responses.usage import DayUsage, UsageReport
 from vibedebate.services.user.exceptions import UserBlockedError, UserDeletedError

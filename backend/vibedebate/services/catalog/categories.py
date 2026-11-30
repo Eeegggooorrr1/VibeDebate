@@ -1,9 +1,9 @@
 from dataclasses import dataclass
-from vibedebate.repositories.catalog import CategoryRepository
+from vibedebate.repositories.catalog.repository import CategoryRepository
 from vibedebate.schemas.responses.catalog import CategoryResponse
 from vibedebate.schemas.responses.catalog import TopicResponse, PersonaResponse
 from uuid import UUID
-from vibedebate.repositories.catalog_reads import CatalogReadRepository
+from vibedebate.repositories.catalog.reads import CatalogReadRepository
 
 
 @dataclass

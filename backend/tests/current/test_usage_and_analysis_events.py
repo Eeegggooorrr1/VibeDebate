@@ -31,7 +31,7 @@ from vibedebate.models.analysis import LLMUsageEvent, MessageAnalysis
 from vibedebate.models.debate import ChatMessage, Debate, DebateChat
 from vibedebate.models.usage import SubscriptionPlan, UserSubscription
 from vibedebate.models.user import User
-from vibedebate.repositories.debate import DebateRepository
+from vibedebate.repositories.debates.repository import DebateRepository
 from vibedebate.services.debate.analysis_events import AnalysisEvents
 from vibedebate.services.user.tokens import TokenVerifier
 
@@ -39,7 +39,7 @@ from vibedebate.services.user.tokens import TokenVerifier
 def setup(analyze=None, *, extra_providers=()):
     provider = AsyncMock(spec=AIProvider)
     analyzer = AsyncMock(spec=MessageAnalyzer)
-    analyzer.analyze.side_effect = analyze
+    analyzer.evaluate_message.side_effect = analyze
 
     class Override(Provider):
         @provide(scope=Scope.APP, override=True)
@@ -92,8 +92,8 @@ async def setup_chat(factory, subject):
         session.add(user)
         await session.flush()
         repo = DebateRepository(session)
-        persona = await repo.persona(None, 1)
-        debate = await repo.add(
+        persona = await repo.get_available_opponent(None, 1)
+        debate = await repo.insert_entity(
             Debate(
                 user_id=user.id,
                 mode="advanced",
@@ -103,7 +103,7 @@ async def setup_chat(factory, subject):
                 opponent_position="No",
             )
         )
-        chat = await repo.add(
+        chat = await repo.insert_entity(
             DebateChat(
                 debate_id=debate.id,
                 user_id=user.id,
@@ -234,7 +234,7 @@ async def test_expired_analysis_recovers_and_notifies_chat_subscriber(
     expected = []
     async with transaction(factory) as session:
         for sequence, state in enumerate(("running", "pending"), start=1):
-            message = await DebateRepository(session).add(
+            message = await DebateRepository(session).insert_entity(
                 ChatMessage(
                     chat_id=chat,
                     sequence_no=sequence,

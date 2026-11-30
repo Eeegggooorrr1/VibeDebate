@@ -38,7 +38,7 @@ render_task = prompts.render_task
 structured_messages = prompts.structured_messages
 opponent_instruction = prompts.opponent_instruction
 BLOCKED_MARKER = policy.settings.blocked_marker
-victory_marker = OpponentReplyService(OpponentSettings(), prompts, None).victory_marker
+victory_marker = OpponentReplyService(OpponentSettings(), prompts, None).generate_victory_marker
 
 
 def build_intelligence(provider, settings):

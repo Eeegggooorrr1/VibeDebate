@@ -1,5 +1,7 @@
 import { onBeforeUnmount, ref } from "vue";
 import { post, failure } from "../../api/debates";
+import { ApiError } from "../../api/http";
+import { findAIRefusal } from "../../api/ai-refusals";
 import type { ChatSuggestion } from "../../api/debate-contracts";
 
 export function useSuggestions() {
@@ -31,7 +33,11 @@ export function useSuggestions() {
       suggestion.value = result;
       previous.push(result.title);
     } catch (e) {
-      if (current === version) suggestionError.value = failure(e);
+      if (current !== version) return;
+      if (e instanceof ApiError && findAIRefusal(e.code)) {
+        suggestion.value = undefined;
+      }
+      suggestionError.value = failure(e);
     } finally {
       if (current === version) suggesting.value = false;
     }

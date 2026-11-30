@@ -1,6 +1,7 @@
 import { environment } from "../config/environment";
 import { accessToken, endSession } from "../auth/session";
 import type { ApiErrorResponse } from "./contracts";
+import { publishAIRefusal } from "./ai-refusals";
 
 export class ApiError extends Error {
   constructor(
@@ -39,6 +40,7 @@ export async function request<T>(
   if (!response.ok) {
     if (response.status === 401) endSession();
     const body: ApiErrorResponse = await response.json().catch(() => ({}));
+    if (!options.signal?.aborted) publishAIRefusal(body.error?.code);
     const messages: Record<number, string> = {
       401: "Сессия завершена. Войдите снова.",
       403: "Доступ к аккаунту ограничен.",

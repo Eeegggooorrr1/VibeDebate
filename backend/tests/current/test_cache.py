@@ -29,16 +29,16 @@ from vibedebate.repositories.redis_cache.scripts import RedisCacheScripts
 from vibedebate.models import User
 from vibedebate.models.analysis import MessageAnalysis
 from vibedebate.models.debate import Debate, DebateChat, ChatMessage
-from vibedebate.repositories.cache import CacheRepository
-from vibedebate.repositories.cached import ReadCache
-from vibedebate.repositories.catalog_reads import (
+from vibedebate.repositories.cache.interfaces import CacheRepository
+from vibedebate.repositories.cache.read_cache import ReadCache
+from vibedebate.repositories.catalog.reads import (
     CatalogReadRepository,
     CachedCatalogReadRepository,
     PostgresCatalogReadRepository,
 )
-from vibedebate.repositories.chat_reads import ChatReadRepository
-from vibedebate.repositories.debate import DebateRepository
-from vibedebate.repositories.turn_context import TurnContextRepositoryFactory
+from vibedebate.repositories.debates.reads import ChatReadRepository
+from vibedebate.repositories.debates.repository import DebateRepository
+from vibedebate.repositories.debates.turn_context import TurnContextRepositoryFactory
 from vibedebate.services.debate.exceptions import (
     ChatNotFoundError,
     MessageNotAnalyzableError,
@@ -197,7 +197,7 @@ def test_cached_reads_commit_rollback_access_and_query_counts(migrate_test_datab
                 other = User(keycloak_sub=str(uuid4()))
                 session.add_all([owner, other])
                 await session.flush()
-                persona = await DebateRepository(session).persona(None, 1)
+                persona = await DebateRepository(session).get_available_opponent(None, 1)
                 debate = Debate(
                     user_id=owner.id,
                     mode="advanced",
@@ -249,41 +249,41 @@ def test_cached_reads_commit_rollback_access_and_query_counts(migrate_test_datab
             assert len(cold) == 1 and len(warm) == 0
 
             with queries(engine) as cold:
-                batch = await reads.analysis_batch(ids)
+                batch = await reads.list_message_analyses(ids)
             with queries(engine) as warm:
-                assert await reads.analysis_batch(ids) == batch
+                assert await reads.list_message_analyses(ids) == batch
             assert len(cold) == 1 and len(warm) == 0
             assert all("FOR UPDATE" not in sql.upper() for sql in cold)
             assert all(sql.lstrip().upper().startswith("SELECT") for sql in cold)
 
-            await reads.analyzable_ids(owner.id, chat_id, ids)
+            await reads.ensure_analyzable_messages(owner.id, chat_id, ids)
             with pytest.raises(ChatNotFoundError):
-                await reads.analyzable_ids(other.id, chat_id, ids)
+                await reads.ensure_analyzable_messages(other.id, chat_id, ids)
             with pytest.raises(MessageNotAnalyzableError):
-                await reads.analyzable_ids(owner.id, chat_id, [uuid4()])
+                await reads.ensure_analyzable_messages(owner.id, chat_id, [uuid4()])
 
-            assert (await reads.chat(owner.id, chat_id)).title == "Initial"
+            assert (await reads.get_chat_detail(owner.id, chat_id)).title == "Initial"
             with pytest.raises(RuntimeError):
                 async with transaction(factory) as session:
-                    row = await DebateRepository(session).chat(chat_id, owner.id)
+                    row = await DebateRepository(session).get_owned_chat(chat_id, owner.id)
                     row.title = "Rolled back"
                     await session.flush()
                     raise RuntimeError("rollback")
-            assert (await reads.chat(owner.id, chat_id)).title == "Initial"
+            assert (await reads.get_chat_detail(owner.id, chat_id)).title == "Initial"
             async with transaction(factory) as session:
-                row = await DebateRepository(session).chat(chat_id, owner.id)
+                row = await DebateRepository(session).get_owned_chat(chat_id, owner.id)
                 row.title = "Committed"
-            assert (await reads.chat(owner.id, chat_id)).title == "Committed"
-            assert (await reads.detail(owner.id, debate_id)).chats[
+            assert (await reads.get_chat_detail(owner.id, chat_id)).title == "Committed"
+            assert (await reads.get_debate_detail(owner.id, debate_id)).chats[
                 0
             ].title == "Committed"
 
-            page = await reads.messages(owner.id, chat_id, 100, 0)
+            page = await reads.list_chat_messages(owner.id, chat_id, 100, 0)
             tail = await reads.completed_tail(chat_id)
             assert len(page) == len(tail) == 12
             assert [
                 m.sequence_no
-                for m in await reads.messages(owner.id, chat_id, 100, 0, 10)
+                for m in await reads.list_chat_messages(owner.id, chat_id, 100, 0, 10)
             ] == [11, 12]
             async with transaction(factory) as session:
                 session.add(
@@ -295,7 +295,7 @@ def test_cached_reads_commit_rollback_access_and_query_counts(migrate_test_datab
                         generation_status="completed",
                     )
                 )
-            assert len(await reads.messages(owner.id, chat_id, 100, 0)) == 13
+            assert len(await reads.list_chat_messages(owner.id, chat_id, 100, 0)) == 13
             assert len(await reads.completed_tail(chat_id)) == 13
 
             # With a one-connection pool, context misses must use the existing
@@ -304,7 +304,7 @@ def test_cached_reads_commit_rollback_access_and_query_counts(migrate_test_datab
             with pytest.raises(RuntimeError):
                 async with transaction(factory) as session:
                     repo = DebateRepository(session)
-                    await repo.chat(chat_id, owner.id, lock=True)
+                    await repo.get_owned_chat(chat_id, owner.id, lock=True)
                     session.add(
                         ChatMessage(
                             chat_id=chat_id,
@@ -316,7 +316,7 @@ def test_cached_reads_commit_rollback_access_and_query_counts(migrate_test_datab
                     )
                     await session.flush()
                     await cache.repository.invalidate({f"messages:{chat_id}"})
-                    assert len(await contexts.bind(repo).history(chat_id, 13)) == 13
+                    assert len(await contexts.for_debate_repository(repo).list_completed_history(chat_id, 13)) == 13
                     raise RuntimeError("rollback")
             assert len(await reads.completed_tail(chat_id)) == 13
 
@@ -349,18 +349,18 @@ def test_cached_reads_commit_rollback_access_and_query_counts(migrate_test_datab
                 )
             assert len(await reads.completed_tail(long_id)) == 100
             async with transaction(factory) as session:
-                context_repo = contexts.bind(DebateRepository(session))
-                full = await context_repo.history(long_id, 205)
-                historical = await context_repo.history(long_id, 190)
+                context_repo = contexts.for_debate_repository(DebateRepository(session))
+                full = await context_repo.list_completed_history(long_id, 205)
+                historical = await context_repo.list_completed_history(long_id, 190)
                 assert [m.sequence_no for m in full] == list(range(1, 206))
                 assert [m.sequence_no for m in historical] == list(range(1, 191))
 
             async with transaction(factory) as session:
                 await DebateRepository(session).archive_debate(debate_id, owner.id)
             with pytest.raises(ChatNotFoundError):
-                await reads.chat(owner.id, chat_id)
+                await reads.get_chat_detail(owner.id, chat_id)
             with pytest.raises(ChatNotFoundError):
-                await reads.messages(owner.id, chat_id, 100, 0)
+                await reads.list_chat_messages(owner.id, chat_id, 100, 0)
         finally:
             if owner is not None:
                 async with transaction(factory) as session:

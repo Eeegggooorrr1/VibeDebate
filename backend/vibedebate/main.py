@@ -37,8 +37,8 @@ def create_app(
             analyses = await container.get(AnalysisService)
             events = await container.get(AnalysisEvents)
             tasks = [
-                asyncio.create_task(analyses.recover()),
-                asyncio.create_task(events.listen()),
+                asyncio.create_task(analyses.recover_pending_analyses()),
+                asyncio.create_task(events.listen_for_analysis_notifications()),
             ]
             yield
         finally:

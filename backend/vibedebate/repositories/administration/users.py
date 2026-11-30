@@ -8,7 +8,7 @@ from vibedebate.core.config.admin import AdminAnalyticsSettings
 from vibedebate.models.analysis import LLMUsageEvent as Event
 from vibedebate.models.debate import DebateChat
 from vibedebate.models.user import AdminAuditLog, User
-from vibedebate.repositories.admin_usage import sum_or_zero, utc_day
+from vibedebate.repositories.administration.usage import sum_or_zero, utc_day
 from vibedebate.schemas.requests.admin import UserListQuery
 from vibedebate.schemas.responses.admin import ModerationEvent, UserActivity, UserList
 

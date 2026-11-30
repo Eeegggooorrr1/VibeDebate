@@ -10,9 +10,9 @@ from pydantic import TypeAdapter, ValidationError
 
 from vibedebate.models.analysis import MessageAnalysis, AnalysisIssue
 from vibedebate.models.debate import ChatMessage
-from vibedebate.repositories.debate import DebateRepository
-from vibedebate.repositories.cached import ReadCache, cached_read
-from vibedebate.repositories.cache import CacheWrite
+from vibedebate.repositories.debates.repository import DebateRepository
+from vibedebate.repositories.cache.read_cache import ReadCache, cached_read
+from vibedebate.repositories.cache.interfaces import CacheWrite
 from vibedebate.schemas.responses.debate import (
     DebateResponse,
     DebateDetail,
@@ -49,15 +49,17 @@ def analysis_response(message_id, analysis, issues) -> MessageAnalysisResponse:
 
 
 class ChatReadRepository(Protocol):
-    async def access_chat(self, user_id: UUID, chat_id: UUID) -> None: ...
+    async def ensure_chat_access(self, user_id: UUID, chat_id: UUID) -> None: ...
     async def access_debate(self, user_id: UUID, debate_id: UUID) -> None: ...
     async def access_message(self, user_id: UUID, message_id: UUID) -> None: ...
-    async def debates(
+    async def list_user_debates(
         self, user_id: UUID, limit: int, offset: int
     ) -> list[DebateResponse]: ...
-    async def detail(self, user_id: UUID, debate_id: UUID) -> DebateDetail: ...
-    async def chat(self, user_id: UUID, chat_id: UUID) -> ChatResponse: ...
-    async def messages(
+    async def get_debate_detail(
+        self, user_id: UUID, debate_id: UUID
+    ) -> DebateDetail: ...
+    async def get_chat_detail(self, user_id: UUID, chat_id: UUID) -> ChatResponse: ...
+    async def list_chat_messages(
         self,
         user_id: UUID,
         chat_id: UUID,
@@ -69,16 +71,16 @@ class ChatReadRepository(Protocol):
     async def completed_before(
         self, chat_id: UUID, before_sequence: int
     ) -> list[MessageResponse]: ...
-    async def analysis(
+    async def get_message_analysis(
         self, user_id: UUID, message_id: UUID
     ) -> MessageAnalysisResponse: ...
-    async def analysis_batch(
+    async def list_message_analyses(
         self,
         message_ids: list[UUID],
         *,
         fresh: bool = False,
     ) -> list[MessageAnalysisResponse]: ...
-    async def analyzable_ids(
+    async def ensure_analyzable_messages(
         self, user_id: UUID, chat_id: UUID, ids: list[UUID]
     ) -> None: ...
 
@@ -87,7 +89,7 @@ class ChatReadRepository(Protocol):
 class PostgresChatReadRepository:
     factory: async_sessionmaker[AsyncSession]
 
-    async def access_chat(self, user_id: UUID, chat_id: UUID):
+    async def ensure_chat_access(self, user_id: UUID, chat_id: UUID):
         async with self.factory() as session:
             await DebateRepository(session).check_chat_access(chat_id, user_id)
 
@@ -99,31 +101,34 @@ class PostgresChatReadRepository:
         async with self.factory() as session:
             await DebateRepository(session).check_analysis_access(message_id, user_id)
 
-    async def debates(self, user_id: UUID, limit: int, offset: int):
+    async def list_user_debates(self, user_id: UUID, limit: int, offset: int):
         async with self.factory() as session:
             return [
                 DebateResponse.model_validate(d)
-                for d in await DebateRepository(session).debates(user_id, limit, offset)
+                for d in await DebateRepository(session).list_user_debates(
+                    user_id, limit, offset
+                )
             ]
 
-    async def detail(self, user_id: UUID, debate_id: UUID):
+    async def get_debate_detail(self, user_id: UUID, debate_id: UUID):
         async with self.factory() as session:
             repo = DebateRepository(session)
-            debate = await repo.debate(debate_id, user_id)
+            debate = await repo.get_owned_debate(debate_id, user_id)
             return DebateDetail(
                 **DebateResponse.model_validate(debate).model_dump(),
                 chats=[
-                    ChatResponse.model_validate(c) for c in await repo.chats(debate_id)
+                    ChatResponse.model_validate(c)
+                    for c in await repo.list_debate_chats(debate_id)
                 ],
             )
 
-    async def chat(self, user_id: UUID, chat_id: UUID):
+    async def get_chat_detail(self, user_id: UUID, chat_id: UUID):
         async with self.factory() as session:
             return ChatResponse.model_validate(
-                await DebateRepository(session).chat(chat_id, user_id)
+                await DebateRepository(session).get_owned_chat(chat_id, user_id)
             )
 
-    async def messages(
+    async def list_chat_messages(
         self,
         user_id: UUID,
         chat_id: UUID,
@@ -131,9 +136,9 @@ class PostgresChatReadRepository:
         offset: int,
         after_sequence: int = 0,
     ):
-        await self.access_chat(user_id, chat_id)
+        await self.ensure_chat_access(user_id, chat_id)
         async with self.factory() as session:
-            rows = await DebateRepository(session).messages(
+            rows = await DebateRepository(session).list_chat_messages(
                 chat_id, limit, offset, after_sequence=after_sequence
             )
             return [MessageResponse.model_validate(m) for m in rows]
@@ -158,11 +163,13 @@ class PostgresChatReadRepository:
             )
             return [MessageResponse.model_validate(m) for m in rows]
 
-    async def analysis(self, user_id: UUID, message_id: UUID):
+    async def get_message_analysis(self, user_id: UUID, message_id: UUID):
         await self.access_message(user_id, message_id)
-        return (await self.analysis_batch([message_id]))[0]
+        return (await self.list_message_analyses([message_id]))[0]
 
-    async def analysis_batch(self, message_ids: list[UUID], *, fresh: bool = False):
+    async def list_message_analyses(
+        self, message_ids: list[UUID], *, fresh: bool = False
+    ):
         if not message_ids:
             return []
 
@@ -183,12 +190,16 @@ class PostgresChatReadRepository:
                 if issue:
                     issues.setdefault(analysis.message_id, []).append(issue)
             return [
-                analysis_response(mid, analyses.get(mid), issues.get(mid, []))
+                analysis_response(
+                    mid, analyses.get(mid), issues.get(mid, [])
+                )
                 for mid in message_ids
             ]
 
-    async def analyzable_ids(self, user_id: UUID, chat_id: UUID, ids: list[UUID]):
-        await self.access_chat(user_id, chat_id)
+    async def ensure_analyzable_messages(
+        self, user_id: UUID, chat_id: UUID, ids: list[UUID]
+    ):
+        await self.ensure_chat_access(user_id, chat_id)
         async with self.factory() as session:
             found = set(
                 await session.scalars(
@@ -209,8 +220,8 @@ class CachedChatReadRepository:
     source: ChatReadRepository
     cache: ReadCache
 
-    async def access_chat(self, user_id: UUID, chat_id: UUID) -> None:
-        await self.source.access_chat(user_id, chat_id)
+    async def ensure_chat_access(self, user_id: UUID, chat_id: UUID) -> None:
+        await self.source.ensure_chat_access(user_id, chat_id)
 
     async def access_debate(self, user_id: UUID, debate_id: UUID) -> None:
         await self.source.access_debate(user_id, debate_id)
@@ -223,10 +234,10 @@ class CachedChatReadRepository:
     ) -> list[MessageResponse]:
         return await self.source.completed_before(chat_id, before_sequence)
 
-    async def analyzable_ids(
+    async def ensure_analyzable_messages(
         self, user_id: UUID, chat_id: UUID, ids: list[UUID]
     ) -> None:
-        await self.source.analyzable_ids(user_id, chat_id, ids)
+        await self.source.ensure_analyzable_messages(user_id, chat_id, ids)
 
     @cached_read(
         list[DebateResponse],
@@ -234,12 +245,12 @@ class CachedChatReadRepository:
         tags=lambda uid, *args: [f"debates:{uid}"],
         ttl="cache_view_ttl",
     )
-    async def debates(self, user_id, limit, offset):
-        return await self.source.debates(user_id, limit, offset)
+    async def list_user_debates(self, user_id, limit, offset):
+        return await self.source.list_user_debates(user_id, limit, offset)
 
-    async def detail(self, user_id, debate_id):
+    async def get_debate_detail(self, user_id, debate_id):
         await self.source.access_debate(user_id, debate_id)
-        return await self._detail(user_id, debate_id)
+        return await self._load_debate_detail(user_id, debate_id)
 
     @cached_read(
         DebateDetail,
@@ -247,12 +258,12 @@ class CachedChatReadRepository:
         tags=lambda uid, did: [f"debate:{did}"],
         ttl="cache_view_ttl",
     )
-    async def _detail(self, user_id, debate_id):
-        return await self.source.detail(user_id, debate_id)
+    async def _load_debate_detail(self, user_id, debate_id):
+        return await self.source.get_debate_detail(user_id, debate_id)
 
-    async def chat(self, user_id, chat_id):
-        await self.source.access_chat(user_id, chat_id)
-        return await self._chat(user_id, chat_id)
+    async def get_chat_detail(self, user_id, chat_id):
+        await self.source.ensure_chat_access(user_id, chat_id)
+        return await self._load_chat_detail(user_id, chat_id)
 
     @cached_read(
         ChatResponse,
@@ -260,12 +271,16 @@ class CachedChatReadRepository:
         tags=lambda uid, cid: [f"chat:{cid}"],
         ttl="cache_view_ttl",
     )
-    async def _chat(self, user_id, chat_id):
-        return await self.source.chat(user_id, chat_id)
+    async def _load_chat_detail(self, user_id, chat_id):
+        return await self.source.get_chat_detail(user_id, chat_id)
 
-    async def messages(self, user_id, chat_id, limit, offset, after_sequence=0):
-        await self.source.access_chat(user_id, chat_id)
-        return await self._messages(user_id, chat_id, limit, offset, after_sequence)
+    async def list_chat_messages(
+        self, user_id, chat_id, limit, offset, after_sequence=0
+    ):
+        await self.source.ensure_chat_access(user_id, chat_id)
+        return await self._load_chat_messages(
+            user_id, chat_id, limit, offset, after_sequence
+        )
 
     @cached_read(
         list[MessageResponse],
@@ -277,8 +292,10 @@ class CachedChatReadRepository:
             else settings.cache_history_ttl
         ),
     )
-    async def _messages(self, user_id, chat_id, limit, offset, after_sequence):
-        return await self.source.messages(
+    async def _load_chat_messages(
+        self, user_id, chat_id, limit, offset, after_sequence
+    ):
+        return await self.source.list_chat_messages(
             user_id, chat_id, limit, offset, after_sequence
         )
 
@@ -291,13 +308,13 @@ class CachedChatReadRepository:
     async def completed_tail(self, chat_id):
         return await self.source.completed_tail(chat_id)
 
-    async def analysis(self, user_id, message_id):
+    async def get_message_analysis(self, user_id, message_id):
         await self.source.access_message(user_id, message_id)
-        return (await self.analysis_batch([message_id]))[0]
+        return (await self.list_message_analyses([message_id]))[0]
 
-    async def analysis_batch(self, message_ids, *, fresh: bool = False):
+    async def list_message_analyses(self, message_ids, *, fresh: bool = False):
         if fresh:
-            return await self.source.analysis_batch(message_ids)
+            return await self.source.list_message_analyses(message_ids)
         # One generation lookup and one MGET for the entire batch, not N Redis trips.
         adapter = TypeAdapter(MessageAnalysisResponse)
         tags = [f"analysis:{mid}" for mid in message_ids]
@@ -305,7 +322,7 @@ class CachedChatReadRepository:
             return []
         generations = await self.cache.repository.generations(tags)
         if generations is None:
-            return await self.source.analysis_batch(message_ids)
+            return await self.source.list_message_analyses(message_ids)
 
         keys = [f"analysis:{mid}:{gen}" for mid, gen in zip(message_ids, generations)]
         values = await self.cache.repository.get_many(keys)
@@ -321,7 +338,7 @@ class CachedChatReadRepository:
         if missing:
             writes = []
             positions = {mid: index for index, mid in enumerate(message_ids)}
-            for result in await self.source.analysis_batch(missing):
+            for result in await self.source.list_message_analyses(missing):
                 mid = result.message_id
                 index = positions[mid]
                 results[mid] = result

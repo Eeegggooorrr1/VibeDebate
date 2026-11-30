@@ -1,6 +1,6 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, RootModel, model_validator
 
 Text = Annotated[str, Field(min_length=1, max_length=4000)]
 
@@ -14,6 +14,29 @@ class ChatSeed(BaseModel):
 
 class ChatSuggestion(ChatSeed):
     hint: str | None = Field(default=None, min_length=1, max_length=4000)
+
+
+SubtopicRefusalReason = Literal["unrelated", "not_debatable", "position_conflict"]
+
+
+class SubtopicRefusal(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    refusal: SubtopicRefusalReason
+
+
+class DefenseSeedResult(RootModel[ChatSeed | SubtopicRefusal]):
+    pass
+
+
+class ChatSuggestionResult(RootModel[ChatSuggestion | SubtopicRefusal]):
+    pass
+
+
+class SubtopicReview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    candidate_conclusion: str | None = Field(max_length=300)
+    input_refusal: SubtopicRefusalReason | None
+    candidate_refusal: SubtopicRefusalReason | None
 
 
 class DebatePlan(BaseModel):

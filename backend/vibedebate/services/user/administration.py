@@ -4,8 +4,8 @@ from vibedebate.models.user import User
 from vibedebate.schemas.internal.user import CurrentUser
 from vibedebate.services.user.keycloak import KeycloakUserClient
 from vibedebate.models.enums import UserStatus, AdminAction
-from vibedebate.repositories.user import UserRepository
-from vibedebate.repositories.audit import AuditRepository
+from vibedebate.repositories.accounts.user import UserRepository
+from vibedebate.repositories.accounts.audit import AuditRepository
 from vibedebate.services.user.exceptions import (
     UserNotFoundError,
     SelfBlockingError,

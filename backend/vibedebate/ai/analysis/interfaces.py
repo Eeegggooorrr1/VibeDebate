@@ -7,7 +7,7 @@ from .dto import AnalysisResult
 
 class MessageAnalyzer(ABC):
     @abstractmethod
-    async def analyze(
+    async def evaluate_message(
         self,
         messages: list[AIMessage],
     ) -> AnalysisResult: ...

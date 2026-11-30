@@ -7,11 +7,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from vibedebate.core.config.automatic import AutomaticDebateSettings
 from vibedebate.core.config.skills import SkillsSettings
 from vibedebate.models.enums import UserStatus
-from vibedebate.repositories.automatic import AutomaticDebateRepository
-from vibedebate.repositories.catalog import CategoryRepository
-from vibedebate.repositories.skills import SkillsRepository
-from vibedebate.repositories.user import UserRepository
-from vibedebate.repositories.user_questionnaire import UserQuestionnaireRepository
+from vibedebate.repositories.debates.automatic import AutomaticDebateRepository
+from vibedebate.repositories.catalog.repository import CategoryRepository
+from vibedebate.repositories.accounts.skills import SkillsRepository
+from vibedebate.repositories.accounts.user import UserRepository
+from vibedebate.repositories.accounts.questionnaire import UserQuestionnaireRepository
 from vibedebate.schemas.internal.user import CurrentUser
 from vibedebate.schemas.responses.skills import SkillDimension, SkillsReport, TopicSkill
 from vibedebate.services.debate.automatic_policy import PracticePolicy
@@ -36,12 +36,12 @@ class UserSkillsService:
 
         profile = await UserQuestionnaireRepository(self.session).read(user.id)
         samples = defaultdict(list)
-        for sample in await self.automatic.practice(
+        for sample in await self.automatic.list_recent_practice_samples(
             user.id, self.automatic_settings.recent_debates
         ):
             samples[sample.category_id].append(sample)
         topic_counts = Counter(
-            topic.category_id for topic in await self.automatic.topics()
+            topic.category_id for topic in await self.automatic.list_basic_debate_topics()
         )
 
         categories = []

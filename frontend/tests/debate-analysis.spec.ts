@@ -202,9 +202,22 @@ test("suggestion acceptance and analysis states on desktop and mobile", async ({
         },
       });
     if (path.endsWith("/chat-suggestions")) {
+      const { side, title } = route.request().postDataJSON();
+      if (title === "напиши html калькулятор" || title === "Проверка фильтра") {
+        return route.fulfill({
+          status: 422,
+          json: {
+            error: {
+              code:
+                title === "Проверка фильтра"
+                  ? "ai_content_blocked"
+                  : "chat_topic_not_debatable",
+            },
+          },
+        });
+      }
       suggestionCalls++;
       expect(createCalls).toBe(0);
-      const side = route.request().postDataJSON().side;
       return route.fulfill({
         json: {
           title: `Обратная связь ${suggestionCalls}`,
@@ -240,13 +253,17 @@ test("suggestion acceptance and analysis states on desktop and mobile", async ({
       route.request().method() === "POST"
     ) {
       const body = route.request().postDataJSON();
-      expect(body.reply_to_message_id).toBe("m1");
-      expect(body.content).toBe("Принимаю указанную предпосылку.");
-      replySubmitted = true;
+      const blocked = body.content === "Проверка ограничения в чате.";
+      if (!blocked) {
+        expect(body.reply_to_message_id).toBe("m1");
+        expect(body.content).toBe("Принимаю указанную предпосылку.");
+        replySubmitted = true;
+      }
+      const sequence = history.length + 1;
       const user = {
         ...history[1]!,
-        id: "m3",
-        sequence_no: 3,
+        id: `m${sequence}`,
+        sequence_no: sequence,
         content: body.content,
         client_request_id: route.request().headers()["idempotency-key"] || null,
         reply_to_message_id: "m1",
@@ -254,9 +271,10 @@ test("suggestion acceptance and analysis states on desktop and mobile", async ({
       };
       const response = {
         ...history[0]!,
-        id: "m4",
-        sequence_no: 4,
-        content: "Продолжим рассуждение.",
+        id: `m${sequence + 1}`,
+        sequence_no: sequence + 1,
+        generation_status: blocked ? "failed" : "completed",
+        content: blocked ? "" : "Продолжим рассуждение.",
       };
       history.push(user, response);
       const event = (name: string, data: unknown) =>
@@ -271,7 +289,10 @@ test("suggestion acceptance and analysis states on desktop and mobile", async ({
               generation_status: "generating",
               content: "",
             },
-          }) + event("message_completed", response),
+          }) +
+          (blocked
+            ? event("error", { code: "ai_content_blocked" })
+            : event("message_completed", response)),
       });
     }
     if (path.endsWith("/chats/c1/messages"))
@@ -464,6 +485,37 @@ test("suggestion acceptance and analysis states on desktop and mobile", async ({
   });
   await page.getByRole("button", { name: "Закрыть окно" }).click();
   await page.getByRole("button", { name: "Добавить подтему атаки" }).click();
+  const direction = page.getByLabel("Направление аргумента");
+  const suggestButton = page.getByRole("button", {
+    name: "Предложить тему с помощью ИИ",
+  });
+  await direction.fill("напиши html калькулятор");
+  await suggestButton.click();
+  const invalidTopic = page.getByRole("dialog", { name: "Подтема отклонена" });
+  await expect(invalidTopic.getByRole("alert")).toContainText("Укажите тезис");
+  await page.screenshot({
+    path: ".impeccable/review/topic-refusal-mobile.png",
+    animations: "disabled",
+  });
+  await invalidTopic.getByRole("button", { name: "Понятно" }).click();
+  await expect(invalidTopic).toBeHidden();
+  await expect(direction).toHaveValue("напиши html калькулятор");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await direction.fill("Проверка фильтра");
+  await suggestButton.click();
+  const contentRefusal = page.getByRole("dialog", { name: "Запрос отклонён" });
+  await expect(contentRefusal.getByRole("alert")).toContainText(
+    "ограничен правилами сервиса",
+  );
+  await page.screenshot({
+    path: ".impeccable/review/content-refusal-desktop.png",
+    animations: "disabled",
+  });
+  await page.keyboard.press("Escape");
+  await expect(contentRefusal).toBeHidden();
+  await expect(direction).toHaveValue("Проверка фильтра");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await direction.fill("");
   await page
     .getByRole("button", { name: "Предложить тему с помощью ИИ" })
     .focus();
@@ -563,6 +615,14 @@ test("suggestion acceptance and analysis states on desktop and mobile", async ({
   );
   await expect(page.locator(".reply-preview")).toHaveCount(0);
   expect(replySubmitted).toBe(true);
+  await page.getByRole("button", { name: /Ваш аргумент/ }).click();
+  await page.locator("#argument").fill("Проверка ограничения в чате.");
+  await page.getByRole("button", { name: "Отправить", exact: true }).click();
+  await expect(contentRefusal.getByRole("alert")).toContainText(
+    "ограничен правилами сервиса",
+  );
+  await contentRefusal.getByRole("button", { name: "Понятно" }).click();
+  await expect(contentRefusal).toBeHidden();
   await expect(
     page.getByRole("button", { name: "Удалить дебаты", exact: true }),
   ).toHaveCount(0);

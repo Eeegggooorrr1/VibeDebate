@@ -4,15 +4,15 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from vibedebate.repositories.catalog import CategoryRepository
-from vibedebate.repositories.cached import ReadCache, cached_read
+from vibedebate.repositories.catalog.repository import CategoryRepository
+from vibedebate.repositories.cache.read_cache import ReadCache, cached_read
 from vibedebate.schemas.responses.catalog import (
     CategoryResponse,
     TopicResponse,
     PersonaResponse,
 )
 from vibedebate.schemas.internal.catalog import PersonaConfiguration
-from vibedebate.repositories.debate import DebateRepository
+from vibedebate.repositories.debates.repository import DebateRepository
 
 
 class CatalogReadRepository(Protocol):
@@ -33,7 +33,7 @@ class PostgresCatalogReadRepository:
     async def persona(self, persona_id, difficulty):
         async with self.factory() as session:
             return PersonaConfiguration.model_validate(
-                await DebateRepository(session).persona(persona_id, difficulty)
+                await DebateRepository(session).get_available_opponent(persona_id, difficulty)
             )
 
     async def topics(self, category_id, limit, offset):

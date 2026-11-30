@@ -13,10 +13,10 @@ from vibedebate.ai.usage.context import AIUsageContext
 from vibedebate.core.config.automatic import AutomaticDebateSettings
 from vibedebate.core.db import transaction
 from vibedebate.core.exceptions import ServiceUnavailableError
-from vibedebate.repositories.automatic import AutomaticDebateRepository
-from vibedebate.repositories.debate import DebateRepository
-from vibedebate.repositories.usage import UsageRepository
-from vibedebate.repositories.user_questionnaire import UserQuestionnaireRepository
+from vibedebate.repositories.debates.automatic import AutomaticDebateRepository
+from vibedebate.repositories.debates.repository import DebateRepository
+from vibedebate.repositories.usage.quota import UsageRepository
+from vibedebate.repositories.accounts.questionnaire import UserQuestionnaireRepository
 from vibedebate.schemas.internal.automatic import AutomaticTopic
 from vibedebate.schemas.internal.user import CurrentUser
 from vibedebate.schemas.requests.debate import BasicDebateCreate, BasicDebatePreview
@@ -29,7 +29,9 @@ from vibedebate.services.debate.automatic_policy import (
     AutomaticDifficultyPolicy,
     AutomaticTopicPolicy,
 )
-from vibedebate.services.debate.service import DebateService
+from vibedebate.services.debate.creation import DebateCreationService
+from vibedebate.services.debate.shared import resolve_active_user_id
+from vibedebate.services.usage import UsageQuota
 
 
 class BasicCatalogUnavailableError(ServiceUnavailableError):
@@ -39,7 +41,8 @@ class BasicCatalogUnavailableError(ServiceUnavailableError):
 
 @dataclass
 class AutomaticDebateService:
-    debate: DebateService
+    creation: DebateCreationService
+    quota: UsageQuota
     factory: async_sessionmaker[AsyncSession]
     settings: AutomaticDebateSettings
     topic_policy: AutomaticTopicPolicy
@@ -47,18 +50,18 @@ class AutomaticDebateService:
     intelligence: AutomaticDebateIntelligence
     usage: AIUsageContext
 
-    async def suggest(
+    async def suggest_basic_debate_options(
         self, current: CurrentUser, request: BasicDebatePreview
     ) -> BasicDebateSuggestions:
         random = SystemRandom()
         async with transaction(self.factory) as session:
-            user_id = await self.debate._user(session, current)
+            user_id = await resolve_active_user_id(session, current)
             repository = AutomaticDebateRepository(session)
             profile = await UserQuestionnaireRepository(session).read(user_id)
-            samples = await repository.practice(user_id, self.settings.recent_debates)
+            samples = await repository.list_recent_practice_samples(user_id, self.settings.recent_debates)
             levels = await DebateRepository(session).basic_difficulties()
             difficulty = self.difficulty_policy.choose(levels, profile, samples)
-            topics = await repository.topics()
+            topics = await repository.list_basic_debate_topics()
             if request.category_id is not None:
                 topics = [
                     topic
@@ -81,7 +84,7 @@ class AutomaticDebateService:
                 or samples
             )
             if personalized:
-                await self.debate.quota.require(UsageRepository(session), user_id)
+                await self.quota.require(UsageRepository(session), user_id)
 
         if not personalized:
             return self._catalog_suggestions(pool, difficulty, random)
@@ -108,7 +111,7 @@ class AutomaticDebateService:
         }
         try:
             with self.usage.scope(user_id, "basic_suggestions"):
-                drafts = await self.intelligence.propose(
+                drafts = await self.intelligence.generate_basic_debate_options(
                     context, self.settings.offer_count
                 )
         except (AINotConfiguredError, AIInvalidResponseError, AITransientError):
@@ -127,17 +130,17 @@ class AutomaticDebateService:
             ],
         )
 
-    async def create(
+    async def create_basic_debate(
         self, current: CurrentUser, request: BasicDebateCreate
     ) -> DebateDetail:
         async with transaction(self.factory) as session:
-            user_id = await self.debate._user(session, current)
+            user_id = await resolve_active_user_id(session, current)
             profile = await UserQuestionnaireRepository(session).read(user_id)
-            samples = await AutomaticDebateRepository(session).practice(
+            samples = await AutomaticDebateRepository(session).list_recent_practice_samples(
                 user_id, self.settings.recent_debates
             )
             levels = await DebateRepository(session).basic_difficulties()
-        return await self.debate.create_basic(
+        return await self.creation.create_basic_debate(
             current, request, self.difficulty_policy.choose(levels, profile, samples)
         )
 

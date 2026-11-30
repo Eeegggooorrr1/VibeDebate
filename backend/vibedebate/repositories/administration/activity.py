@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from vibedebate.models.analysis import AnalysisIssue, MessageAnalysis
 from vibedebate.models.debate import ChatMessage, Debate, DebateChat
 from vibedebate.models.user import User
-from vibedebate.repositories.admin_usage import utc_day
+from vibedebate.repositories.administration.usage import utc_day
 from vibedebate.schemas.requests.admin import DateRange
 from vibedebate.schemas.responses.admin import (
     ActivityDay,

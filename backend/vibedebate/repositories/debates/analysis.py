@@ -5,7 +5,7 @@ from uuid import UUID
 
 from sqlalchemy import Text, and_, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from vibedebate.repositories.invalidation import invalidate_on_commit
+from vibedebate.repositories.cache.invalidation import invalidate_on_commit
 
 from vibedebate.models.analysis import AnalysisIssue, MessageAnalysis
 from vibedebate.models.debate import ChatMessage, Debate, DebateChat
@@ -17,21 +17,21 @@ from vibedebate.schemas.internal.analysis_event import ANALYSIS_EVENT_CHANNEL
 class AnalysisRepository:
     session: AsyncSession
 
-    async def create(self, message_id: UUID) -> MessageAnalysis:
+    async def insert_pending_analysis(self, message_id: UUID) -> MessageAnalysis:
         analysis = MessageAnalysis(message_id=message_id, analysis_status="pending")
         self.session.add(analysis)
         await self.session.flush()
 
         return analysis
 
-    async def lock(self, message_id: UUID) -> MessageAnalysis | None:
+    async def lock_message_analysis(self, message_id: UUID) -> MessageAnalysis | None:
         return await self.session.scalar(
             select(MessageAnalysis)
             .where(MessageAnalysis.message_id == message_id)
             .with_for_update()
         )
 
-    async def issues(self, analysis_id: UUID) -> list[AnalysisIssue]:
+    async def list_analysis_issues(self, analysis_id: UUID) -> list[AnalysisIssue]:
         return list(
             await self.session.scalars(
                 select(AnalysisIssue)
@@ -41,7 +41,7 @@ class AnalysisRepository:
         )
 
     @staticmethod
-    def _expired(now: datetime):
+    def _has_expired_lease(now: datetime):
         return and_(
             MessageAnalysis.analysis_status == "running",
             or_(
@@ -50,7 +50,9 @@ class AnalysisRepository:
             ),
         )
 
-    async def recoverable(self, grace: float, limit: int) -> list[UUID]:
+    async def list_recoverable_message_ids(
+        self, grace: float, limit: int
+    ) -> list[UUID]:
         now = datetime.now(timezone.utc)
         return list(
             await self.session.scalars(
@@ -69,7 +71,7 @@ class AnalysisRepository:
                             MessageAnalysis.created_at
                             <= now - timedelta(seconds=grace),
                         ),
-                        self._expired(now),
+                        self._has_expired_lease(now),
                     ),
                 )
                 .order_by(MessageAnalysis.created_at, MessageAnalysis.id)
@@ -77,7 +79,7 @@ class AnalysisRepository:
             )
         )
 
-    async def claim(
+    async def claim_pending_analysis(
         self, message_id: UUID, token: UUID, lease_seconds: float
     ) -> UUID | None:
         now = datetime.now(timezone.utc)
@@ -85,7 +87,10 @@ class AnalysisRepository:
             update(MessageAnalysis)
             .where(
                 MessageAnalysis.message_id == message_id,
-                or_(MessageAnalysis.analysis_status == "pending", self._expired(now)),
+                or_(
+                    MessageAnalysis.analysis_status == "pending",
+                    self._has_expired_lease(now),
+                ),
             )
             .values(
                 analysis_status="running",
@@ -99,7 +104,9 @@ class AnalysisRepository:
             invalidate_on_commit(self.session, f"analysis:{message_id}")
         return analysis_id
 
-    async def renew(self, analysis_id: UUID, token: UUID, lease_seconds: float) -> bool:
+    async def renew_analysis_lease(
+        self, analysis_id: UUID, token: UUID, lease_seconds: float
+    ) -> bool:
         return (
             await self.session.scalar(
                 update(MessageAnalysis)
@@ -116,7 +123,9 @@ class AnalysisRepository:
             )
         ) is not None
 
-    async def stop(self, analysis_id: UUID, token: UUID, *, retry: bool) -> None:
+    async def stop_analysis_attempt(
+        self, analysis_id: UUID, token: UUID, *, retry: bool
+    ) -> None:
         message_id = await self.session.scalar(
             update(MessageAnalysis)
             .where(
@@ -135,9 +144,9 @@ class AnalysisRepository:
         if message_id:
             invalidate_on_commit(self.session, f"analysis:{message_id}")
             if not retry:
-                await self.notify(message_id, "failed")
+                await self.notify_analysis_changed(message_id, "failed")
 
-    async def notify(
+    async def notify_analysis_changed(
         self, message_id: UUID, status: Literal["completed", "failed"]
     ) -> None:
         await self.session.execute(
@@ -156,7 +165,7 @@ class AnalysisRepository:
             ).where(ChatMessage.id == message_id)
         )
 
-    async def complete(
+    async def persist_completed_analysis(
         self,
         analysis_id: UUID,
         message_id: UUID,
@@ -202,5 +211,5 @@ class AnalysisRepository:
             .where(ChatMessage.id == message_id)
             .values(is_substantive=values["is_substantive"])
         )
-        await self.notify(message_id, "completed")
+        await self.notify_analysis_changed(message_id, "completed")
         return chat

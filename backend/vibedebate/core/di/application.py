@@ -1,27 +1,27 @@
 from dishka import Provider, Scope, provide
-from vibedebate.repositories.user import UserRepository
-from vibedebate.repositories.user_questionnaire import UserQuestionnaireRepository
-from vibedebate.repositories.catalog import CategoryRepository
-from vibedebate.repositories.audit import AuditRepository
+from vibedebate.repositories.accounts.user import UserRepository
+from vibedebate.repositories.accounts.questionnaire import UserQuestionnaireRepository
+from vibedebate.repositories.catalog.repository import CategoryRepository
+from vibedebate.repositories.accounts.audit import AuditRepository
 from vibedebate.services.user.tokens import TokenVerifier
 from vibedebate.services.user.keycloak import KeycloakUserClient
 from vibedebate.services.user.profile import UserService
 from vibedebate.services.user.administration import UserAdministrationService
 from vibedebate.services.catalog.categories import CategoryService
 from vibedebate.cli.bootstrap.seed_service import SeedService
-from vibedebate.repositories.catalog_reads import (
+from vibedebate.repositories.catalog.reads import (
     CatalogReadRepository,
     CachedCatalogReadRepository,
     PostgresCatalogReadRepository,
 )
-from vibedebate.repositories.cached import ReadCache
+from vibedebate.repositories.cache.read_cache import ReadCache
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from vibedebate.core.config.admin import AdminAnalyticsSettings
-from vibedebate.repositories.admin_activity import AdminActivityRepository
-from vibedebate.repositories.admin_usage import AdminUsageRepository
-from vibedebate.repositories.admin_users import AdminUserRepository
+from vibedebate.repositories.administration.activity import AdminActivityRepository
+from vibedebate.repositories.administration.usage import AdminUsageRepository
+from vibedebate.repositories.administration.users import AdminUserRepository
 from vibedebate.services.admin_analytics import AdminAnalyticsService
-from vibedebate.repositories.usage import UsageRepository
+from vibedebate.repositories.usage.quota import UsageRepository
 from vibedebate.services.usage import UsageService
 
 

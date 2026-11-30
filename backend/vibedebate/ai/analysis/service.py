@@ -20,7 +20,7 @@ class TemplateMessageAnalyzer(MessageAnalyzer):
     retry: AIRetryService
     settings: AnalysisSettings
 
-    async def analyze(
+    async def evaluate_message(
         self,
         messages: list[AIMessage],
     ) -> AnalysisResult:

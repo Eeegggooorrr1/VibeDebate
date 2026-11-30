@@ -10,8 +10,8 @@ from redis.backoff import NoBackoff
 from vibedebate.core.config.cache import CacheSettings, create_cache_settings
 from vibedebate.repositories.redis_cache.repository import RedisCacheRepository
 from vibedebate.repositories.redis_cache.scripts import RedisCacheScripts
-from vibedebate.repositories.cache import CacheRepository, NullCacheRepository
-from vibedebate.repositories.cached import ReadCache
+from vibedebate.repositories.cache.interfaces import CacheRepository, NullCacheRepository
+from vibedebate.repositories.cache.read_cache import ReadCache
 
 
 class InfrastructureProvider(Provider):

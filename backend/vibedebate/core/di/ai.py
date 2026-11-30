@@ -42,7 +42,7 @@ from vibedebate.ai.usage.config import UsageSettings
 from vibedebate.ai.usage.context import AIUsageContext
 from vibedebate.ai.usage.interfaces import AIUsageRepository
 from vibedebate.ai.usage.provider import LoggedAIProvider
-from vibedebate.repositories.llm_usage import PostgresAIUsageRepository
+from vibedebate.repositories.usage.llm_usage import PostgresAIUsageRepository
 
 
 class AIProviderRegistry(Provider):

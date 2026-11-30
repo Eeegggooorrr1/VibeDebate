@@ -9,7 +9,7 @@ from vibedebate.ai.providers.exceptions import AIInvalidResponseError
 from vibedebate.ai.summary.dto import ChatSummary, SummaryPoint, SummaryState
 from vibedebate.ai.summary.builder import ChatContextBuilder
 from vibedebate.ai.summary.policy import ContextCompressionPolicy
-from vibedebate.repositories.context_summary import ChatContextSummaryRepository
+from vibedebate.repositories.debates.context_summary import ChatContextSummaryRepository
 from vibedebate.ai.usage.context import AIUsageContext
 from vibedebate.services.debate.compression import ContextCompressionService
 from tests_helpers import prompts, build_intelligence
@@ -20,10 +20,10 @@ from vibedebate.ai.summary.dto import GeneratedChatSummary, GeneratedSummaryPoin
 from vibedebate.core.config import DatabaseSettings
 from vibedebate.core.db import transaction
 from vibedebate.models import User, Debate, DebateChat, ChatMessage
-from vibedebate.repositories.analysis_evidence import AnalysisEvidenceRepository
+from vibedebate.repositories.debates.analysis_evidence import AnalysisEvidenceRepository
 from vibedebate.cli.bootstrap.seed_service import SeedService
 from vibedebate.core.config import SeedSettings
-from vibedebate.repositories.debate import DebateRepository
+from vibedebate.repositories.debates.repository import DebateRepository
 from test_user import migrate_test_database
 
 
@@ -76,7 +76,7 @@ async def test_compression_preserves_tail_and_uses_previous_summary():
         ChatContextBuilder(prompts),
         AIUsageContext(),
     )
-    result = await service.prepare(uuid4(), uuid4(), uuid4(), history, [], {})
+    result = await service.prepare_compressed_context(uuid4(), uuid4(), uuid4(), history, [], {})
     assert result.messages[-2:] == [
         AIMessage(role=m.role, content=m.content) for m in history[-2:]
     ]
@@ -117,11 +117,11 @@ async def test_failed_compression_keeps_available_history_and_future_summary_is_
     )
     expected = [AIMessage(role=m.role, content=m.content) for m in history]
     assert (
-        await service.prepare(uuid4(), uuid4(), uuid4(), history, [], {})
+        await service.prepare_compressed_context(uuid4(), uuid4(), uuid4(), history, [], {})
     ).messages == expected
     repository.save.assert_not_awaited()
     assert (
-        service.builder.build(
+        service.builder.build_prompt_history(
             history,
             SummaryState(
                 summary=summary(history[0].id),
@@ -189,7 +189,7 @@ async def test_summary_repository_compare_and_swap(migrate_test_database):
             )
             session.add(debate)
             await session.flush()
-            persona = await DebateRepository(session).persona(None, 1)
+            persona = await DebateRepository(session).get_available_opponent(None, 1)
             chat = DebateChat(
                 debate_id=debate.id,
                 user_id=owner.id,
@@ -312,8 +312,8 @@ async def test_loaded_summary_and_tail_stay_consistent_if_another_request_advanc
         AIUsageContext(),
     )
     history = [SimpleNamespace(sequence_no=5, role="user", content="Current message")]
-    result = await service.prepare(
+    result = await service.prepare_compressed_context(
         uuid4(), uuid4(), uuid4(), history, [], {}, state=old
     )
-    assert result.messages == service.builder.build(history, old)
+    assert result.messages == service.builder.build_prompt_history(history, old)
     repository.get.assert_not_awaited()
