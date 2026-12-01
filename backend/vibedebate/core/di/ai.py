@@ -1,6 +1,5 @@
 from vibedebate.ai.summary.input import SummaryInputBuilder
 from vibedebate.ai.summary.output import SummaryOutputValidator
-import httpx
 from dishka import Provider, Scope, provide
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -22,6 +21,8 @@ from vibedebate.ai.exercises.service import ExerciseGenerator
 from vibedebate.ai.generation.budget import ContextBudgetPolicy
 from vibedebate.ai.generation.config import GenerationSettings
 from vibedebate.ai.generation.service import StructuredGenerationService
+from vibedebate.ai.guest.config import GuestDebateSettings
+from vibedebate.ai.guest.service import GuestDebateAI
 from vibedebate.ai.opponent.config import OpponentSettings
 from vibedebate.ai.opponent.service import OpponentReplyService
 from vibedebate.ai.personas.config import PersonaSettings
@@ -125,18 +126,30 @@ class AIProviderRegistry(Provider):
         PostgresAIUsageRepository, provides=AIUsageRepository, scope=Scope.APP
     )
 
+    deepseek = provide(DeepSeekProvider, scope=Scope.APP)
+
+    @provide(scope=Scope.APP)
+    def content_filtered_ai(
+        self, provider: DeepSeekProvider, policy: ContentPolicyService
+    ) -> ContentPolicyAIProvider:
+        return ContentPolicyAIProvider(provider, policy)
+
+    @provide(scope=Scope.APP)
+    def guest_debate(
+        self, provider: DeepSeekProvider, prompts: PromptRenderer, policy: ContentPolicyService
+    ) -> GuestDebateAI:
+        return GuestDebateAI(provider, prompts, GuestDebateSettings(), policy)
+
     @provide(scope=Scope.APP)
     def ai(
         self,
-        settings: DeepSeekSettings,
-        client: httpx.AsyncClient,
-        policy: ContentPolicyService,
+        provider: ContentPolicyAIProvider,
         repository: AIUsageRepository,
         context: AIUsageContext,
         usage_settings: UsageSettings,
     ) -> AIProvider:
         return LoggedAIProvider(
-            ContentPolicyAIProvider(DeepSeekProvider(settings, client), policy),
+            provider,
             repository,
             context,
             usage_settings,

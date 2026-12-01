@@ -38,6 +38,15 @@ export default defineConfig(({ command, mode }) => {
           proxy: {
             "/api": {
               target: required(env.API_PROXY_TARGET, "API_PROXY_TARGET"),
+              configure(proxy) {
+                proxy.on("proxyReq", (outgoing, incoming) => {
+                  outgoing.setHeader(
+                    "X-Forwarded-For",
+                    incoming.socket.remoteAddress ?? "",
+                  );
+                  outgoing.setHeader("X-Forwarded-Proto", "http");
+                });
+              },
             },
           },
         }

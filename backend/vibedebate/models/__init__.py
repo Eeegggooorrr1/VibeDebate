@@ -12,3 +12,4 @@ from vibedebate.models.analysis import MessageAnalysis, AnalysisIssue, LLMUsageE
 from vibedebate.models.context import ChatContextSummary
 from vibedebate.models.usage import SubscriptionPlan, UserSubscription, UserUsage
 from vibedebate.models.game import DebateGame
+from vibedebate.models.guest import GuestDailySpend

@@ -3,10 +3,11 @@ from dataclasses import dataclass
 from pydantic import ValidationError
 
 from vibedebate.ai.prompts.service import PromptRenderer
-from vibedebate.ai.providers.dto import AIMessage
+from vibedebate.ai.providers.dto import AIMessage, AIResult
 
 from .config import ContentPolicySettings
 from .dto import ContentRefusal
+from .exceptions import AIContentBlockedError
 
 
 @dataclass
@@ -24,6 +25,10 @@ class ContentPolicyService:
             return True
         except ValidationError:
             return False
+
+    def ensure_allowed(self, result: AIResult) -> None:
+        if self.refusal(result.content) or result.content.strip() == self.settings.blocked_marker:
+            raise AIContentBlockedError(usage=result.usage)
 
     def messages(self, messages: list[AIMessage], json_output: bool) -> list[AIMessage]:
         rules = self.rules()

@@ -29,3 +29,4 @@ class AIChunk(BaseModel):
 
 class AIGenerationOptions(BaseModel):
     temperature: float | None = Field(default=None, ge=0, le=2)
+    max_tokens: int | None = Field(default=None, gt=0)

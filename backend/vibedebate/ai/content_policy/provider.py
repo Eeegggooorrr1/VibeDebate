@@ -5,7 +5,6 @@ from vibedebate.ai.providers.dto import AIGenerationOptions
 from vibedebate.ai.providers.dto import AIMessage, AIResult, AIChunk
 from vibedebate.ai.providers.interfaces import AIProvider
 
-from .exceptions import AIContentBlockedError
 from .service import ContentPolicyService
 from .stream import ContentPolicyStreamFilter
 
@@ -28,12 +27,7 @@ class ContentPolicyAIProvider(AIProvider):
             options=options,
         )
 
-        if (
-            self.policy.refusal(result.content)
-            or result.content.strip() == self.policy.settings.blocked_marker
-        ):
-            raise AIContentBlockedError(usage=result.usage)
-
+        self.policy.ensure_allowed(result)
         return result
 
     async def stream(self, messages: list[AIMessage]) -> AsyncIterator[AIChunk]:

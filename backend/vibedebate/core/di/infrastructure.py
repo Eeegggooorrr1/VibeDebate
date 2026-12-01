@@ -23,13 +23,7 @@ class InfrastructureProvider(Provider):
         return RedisCacheScripts.load()
 
     @provide(scope=Scope.APP)
-    async def cache(
-        self, settings: CacheSettings, scripts: RedisCacheScripts
-    ) -> AsyncIterator[CacheRepository]:
-        if not settings.cache_enabled:
-            yield NullCacheRepository()
-            return
-
+    async def redis(self, settings: CacheSettings) -> AsyncIterator[Redis]:
         client = Redis.from_url(
             settings.redis_url,
             socket_timeout=settings.cache_timeout_seconds,
@@ -37,9 +31,17 @@ class InfrastructureProvider(Provider):
             retry=Retry(NoBackoff(), 0),
         )
         try:
-            yield RedisCacheRepository(client, settings, scripts)
+            yield client
         finally:
             await client.aclose()
+
+    @provide(scope=Scope.APP)
+    def cache(
+        self, redis: Redis, settings: CacheSettings, scripts: RedisCacheScripts
+    ) -> CacheRepository:
+        if not settings.cache_enabled:
+            return NullCacheRepository()
+        return RedisCacheRepository(redis, settings, scripts)
 
     @provide(scope=Scope.APP)
     async def engine(

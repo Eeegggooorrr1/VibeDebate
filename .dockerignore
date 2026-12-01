@@ -18,6 +18,7 @@ backend/.env
 backend/.env.test
 /.env
 /.env.test
+/.env.application
 /.env.monitoring-demo
 frontend/.env
 frontend/.env.local
