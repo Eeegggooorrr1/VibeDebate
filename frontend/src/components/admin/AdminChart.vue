@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watchEffect } from "vue";
-import { labelDay, number, shortNumber } from "../../features/admin/format";
+import {
+  dollars,
+  labelDay,
+  number,
+  shortNumber,
+} from "../../features/admin/format";
 
 const props = defineProps<{
   title: string;
@@ -14,22 +19,24 @@ const props = defineProps<{
   }[];
   kind?: "bars" | "line";
   wide?: boolean;
+  money?: boolean;
 }>();
 const host = ref<HTMLElement>();
 const width = ref(360);
 const selected = ref<number>();
 const height = 123;
 const bottom = 96;
-const highest = computed(() =>
-  Math.max(
-    1,
-    ...props.days.map((_, i) =>
-      props.series.reduce(
-        (total, series) => total + (series.values[i] ?? 0),
-        0,
+const highest = computed(
+  () =>
+    Math.max(
+      0,
+      ...props.days.map((_, i) =>
+        props.series.reduce(
+          (total, series) => total + (series.values[i] ?? 0),
+          0,
+        ),
       ),
-    ),
-  ),
+    ) || 1,
 );
 const ceiling = computed(() => {
   const unit = 10 ** Math.floor(Math.log10(highest.value));
@@ -39,8 +46,10 @@ const ceiling = computed(() => {
   );
 });
 const ticks = computed(() => [0, ceiling.value / 2, ceiling.value]);
+const tickLabel = (tick: number) =>
+  props.money ? dollars(tick) : shortNumber(tick);
 const left = computed(() =>
-  Math.max(37, ...ticks.value.map((tick) => 9 + shortNumber(tick).length * 7)),
+  Math.max(37, ...ticks.value.map((tick) => 9 + tickLabel(tick).length * 7)),
 );
 const right = computed(() => width.value - 10);
 const step = computed(
@@ -143,7 +152,7 @@ watchEffect((cleanup) => {
         <g v-for="tick in ticks" :key="tick">
           <line :x1="left" :x2="right" :y1="y(tick)" :y2="y(tick)" />
           <text :x="left - 7" :y="y(tick) + 4" text-anchor="end">
-            {{ shortNumber(tick) }}
+            {{ tickLabel(tick) }}
           </text>
         </g>
         <template v-if="kind === 'line'">
@@ -210,7 +219,10 @@ watchEffect((cleanup) => {
         >{{ labelDay(days[dayIndex]!) }} ·
         {{
           series
-            .map((s) => `${s.label} ${number(s.values[dayIndex!] ?? 0)}`)
+            .map(
+              (s) =>
+                `${s.label} ${(money ? dollars : number)(s.values[dayIndex!] ?? 0)}`,
+            )
             .join(" · ")
         }}</template
       ><template v-else

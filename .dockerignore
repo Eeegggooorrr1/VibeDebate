@@ -17,6 +17,9 @@ logs
 backend/.env
 backend/.env.test
 /.env
+/.env.*
+/infra/tls/
+/infra/production/tls/
 /.env.test
 /.env.application
 /.env.monitoring-demo

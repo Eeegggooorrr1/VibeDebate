@@ -13,7 +13,11 @@ RUN npm run build
 FROM build AS frontend-test
 CMD ["npm", "test"]
 
-FROM nginx:1.28-alpine
+FROM nginx:1.28-alpine AS production
+COPY --from=build /app/dist /usr/share/nginx/html
+USER 101:101
+
+FROM nginx:1.28-alpine AS development
 COPY --from=build /app/dist /usr/share/nginx/html
 COPY nginx.conf /etc/nginx/templates/default.conf.template
 EXPOSE 80

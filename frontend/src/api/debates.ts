@@ -1,8 +1,13 @@
 import { request, ApiError, weeklyLimitMessage } from "./http";
 import { accessToken, endSession } from "../auth/session";
 import { environment } from "../config/environment";
-import type { Message, MessageAnalysis } from "./debate-contracts";
+import type {
+  ChatReplyOptions,
+  Message,
+  MessageAnalysis,
+} from "./debate-contracts";
 import { findAIRefusal, publishAIRefusal } from "./ai-refusals";
+import { publishUsageLimit } from "./usage-limits";
 
 export async function fetchAnalyses(
   chatId: string,
@@ -147,6 +152,7 @@ export async function sendTurn(
   signal: AbortSignal,
   onEvent: (name: string, data: any) => void,
   replyToMessageId?: string,
+  options?: ChatReplyOptions,
 ) {
   const token = await accessToken();
   const response = await fetch(
@@ -163,13 +169,17 @@ export async function sendTurn(
       body: JSON.stringify({
         content,
         ...(replyToMessageId ? { reply_to_message_id: replyToMessageId } : {}),
+        ...options,
       }),
     },
   );
   if (!response.ok) {
     if (response.status === 401) endSession();
     const data = await response.json().catch(() => ({}));
-    if (!signal.aborted) publishAIRefusal(data.error?.code);
+    if (!signal.aborted) {
+      publishAIRefusal(data.error?.code);
+      publishUsageLimit(data.error?.code);
+    }
     throw new ApiError(
       response.status,
       data.error?.code || "request_failed",
@@ -178,7 +188,10 @@ export async function sendTurn(
   }
   if (!response.body) throw new Error("Поток ответа недоступен.");
   await readEvents(response.body, (event, data) => {
-    if (event === "error" && !signal.aborted) publishAIRefusal(data.code);
+    if (event === "error" && !signal.aborted) {
+      publishAIRefusal(data.code);
+      publishUsageLimit(data.code);
+    }
     onEvent(event, data);
   });
 }

@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator
 from time import monotonic
 
 from vibedebate.ai.content_policy.exceptions import AIContentBlockedError
-from vibedebate.ai.providers.dto import AIGenerationOptions
+from vibedebate.ai.providers.dto import AIGenerationOptions, AIStreamOptions
 from vibedebate.ai.providers.dto import AIUsage, AIMessage, AIResult, AIChunk
 from vibedebate.ai.providers.interfaces import AIProvider
 
@@ -12,6 +12,7 @@ from .config import UsageSettings
 from .context import AIUsageContext
 from .dto import UsageScope, UsageEvent
 from .interfaces import AIUsageRepository
+from .pricing import estimate_deepseek_cost
 
 
 class LoggedAIProvider(AIProvider):
@@ -34,6 +35,7 @@ class LoggedAIProvider(AIProvider):
         started: float,
         usage: AIUsage | None,
         status: str,
+        model: str,
     ) -> None:
         if scope is None:
             self.logger.error("LLM call has no accounting scope")
@@ -44,13 +46,13 @@ class LoggedAIProvider(AIProvider):
                 UsageEvent(
                     **scope.model_dump(),
                     provider=self.settings.provider,
-                    model=self.settings.model,
+                    model=model,
                     input_tokens=usage.input_tokens if usage else 0,
                     output_tokens=usage.output_tokens if usage else 0,
                     cached_input_tokens=usage.cached_input_tokens if usage else 0,
                     reasoning_tokens=usage.reasoning_tokens if usage else 0,
                     usage_reported=usage.reported if usage else False,
-                    estimated_cost=None,
+                    estimated_cost=estimate_deepseek_cost(model, usage),
                     currency=self.settings.currency,
                     is_estimated=self.settings.is_estimated,
                     latency_ms=max(0, round((monotonic() - started) * 1000)),
@@ -94,11 +96,13 @@ class LoggedAIProvider(AIProvider):
 
             raise
         finally:
-            await asyncio.shield(self._record(scope, started, usage, status))
+            await asyncio.shield(self._record(scope, started, usage, status, self.settings.model))
 
     async def stream(
         self,
         messages: list[AIMessage],
+        *,
+        options: AIStreamOptions | None = None,
     ) -> AsyncIterator[AIChunk]:
         scope, started, usage, status = (
             self.context.current,
@@ -108,7 +112,8 @@ class LoggedAIProvider(AIProvider):
         )
 
         try:
-            async for chunk in self.delegate.stream(messages):
+            stream = self.delegate.stream(messages, options=options) if options else self.delegate.stream(messages)
+            async for chunk in stream:
                 if chunk.usage is not None:
                     usage = chunk.usage
 
@@ -128,4 +133,5 @@ class LoggedAIProvider(AIProvider):
 
             raise
         finally:
-            await asyncio.shield(self._record(scope, started, usage, status))
+            model = options.model if options else self.settings.model
+            await asyncio.shield(self._record(scope, started, usage, status, model))

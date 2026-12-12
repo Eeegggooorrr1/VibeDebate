@@ -3,7 +3,6 @@ from datetime import date, datetime
 from uuid import UUID
 
 from sqlalchemy import and_, func, select, true, update
-from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vibedebate.models.usage import SubscriptionPlan, UserSubscription, UserUsage
@@ -15,7 +14,7 @@ class UsageRepository:
 
     async def budget(self, user_id: UUID, now: datetime, week: date):
         subscription = (
-            select(UserSubscription.plan_key, UserSubscription.expires_at)
+            select(UserSubscription.plan_key, UserSubscription.expires_at, UserSubscription.source)
             .where(
                 UserSubscription.user_id == user_id, UserSubscription.expires_at > now
             )
@@ -25,9 +24,10 @@ class UsageRepository:
             await self.session.execute(
                 select(
                     SubscriptionPlan.key,
-                    SubscriptionPlan.weekly_tokens,
+                    SubscriptionPlan.weekly_budget_usd_nanos,
                     subscription.c.expires_at,
-                    func.coalesce(UserUsage.tokens, 0).label("used"),
+                    subscription.c.source,
+                    func.coalesce(UserUsage.cost_usd_nanos, 0).label("used"),
                 )
                 .select_from(SubscriptionPlan)
                 .outerjoin(subscription, true())
@@ -48,39 +48,27 @@ class UsageRepository:
 
     async def days(self, user_id: UUID, first: date, today: date) -> dict[date, int]:
         rows = await self.session.execute(
-            select(UserUsage.starts_on, UserUsage.tokens).where(
+            select(UserUsage.starts_on, UserUsage.cost_usd_nanos).where(
                 UserUsage.user_id == user_id,
                 UserUsage.period == "day",
                 UserUsage.starts_on.between(first, today),
             )
         )
-        return {day: tokens for day, tokens in rows}
+        return {day: cost for day, cost in rows}
 
-    async def activate_pro(self, user_id: UUID, now: datetime) -> None:
-        plan = await self.session.get_one(SubscriptionPlan, "pro")
-        subscription = insert(UserSubscription).values(
-            user_id=user_id,
-            plan_key=plan.key,
-            started_at=now,
-            expires_at=now + func.make_interval(0, plan.duration_months),
+    async def plans(self) -> dict[str, SubscriptionPlan]:
+        rows = await self.session.scalars(
+            select(SubscriptionPlan).where(SubscriptionPlan.key.in_(("free", "pro")))
         )
-        await self.session.execute(
-            subscription.on_conflict_do_update(
-                index_elements=[UserSubscription.user_id],
-                set_={
-                    "plan_key": subscription.excluded.plan_key,
-                    "started_at": subscription.excluded.started_at,
-                    "expires_at": subscription.excluded.expires_at,
-                },
-                where=UserSubscription.expires_at <= now,
-            )
-        )
+        return {plan.key: plan for plan in rows}
 
     async def cancel(self, user_id: UUID, now: datetime) -> None:
         await self.session.execute(
             update(UserSubscription)
             .where(
-                UserSubscription.user_id == user_id, UserSubscription.expires_at > now
+                UserSubscription.user_id == user_id,
+                UserSubscription.expires_at > now,
+                UserSubscription.source == "demo",
             )
             .values(expires_at=now)
         )

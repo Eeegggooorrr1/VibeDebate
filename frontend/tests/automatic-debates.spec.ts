@@ -313,7 +313,13 @@ test("automatic options can be rerolled, edited and confirmed without a question
       });
     }
     if (path.endsWith("/basic")) {
-      confirmed = route.request().postDataJSON();
+      const input = route.request().postDataJSON();
+      if (input.opponent_position === "Синие носки")
+        return route.fulfill({
+          status: 422,
+          json: { error: { code: "debate_setup_opponent_position" } },
+        });
+      confirmed = input;
       return route.fulfill({ status: 201, json: { id: "auto-debate" } });
     }
     if (path.endsWith("/debates/auto-debate"))
@@ -344,7 +350,7 @@ test("automatic options can be rerolled, edited and confirmed without a question
   await expect(card).toBeVisible();
   expect(requests).toEqual([[], cards.map(({ topic_id }) => topic_id)]);
   expect(confirmed).toBeUndefined();
-  await card.getByRole("button", { name: "Редактировать" }).click();
+  await card.getByRole("button", { name: "Изменить" }).click();
   const title = card.getByLabel("Формулировка темы");
   await expect(title).toBeFocused();
   await title.fill("Присяжные в гражданских спорах");
@@ -354,9 +360,17 @@ test("automatic options can be rerolled, edited and confirmed without a question
   await edited
     .getByLabel("Ваша позиция")
     .fill("Сторонам стоит дать выбор суда присяжных.");
-  await edited
-    .getByLabel("Позиция оппонента")
-    .fill("Гражданские споры должен рассматривать профессиональный судья.");
+  const opponent = edited.getByLabel("Позиция оппонента");
+  await opponent.fill("Синие носки");
+  await edited.getByRole("button", { name: "Начать", exact: true }).click();
+  const refusal = page.getByRole("dialog", { name: "Дебаты не созданы" });
+  await expect(refusal.getByRole("alert")).toHaveText(
+    "Укажите позицию оппонента по этой теме.",
+  );
+  await refusal.getByRole("button", { name: "Понятно" }).click();
+  await expect(refusal).toBeHidden();
+  await expect(opponent).toHaveValue("Синие носки");
+  await opponent.fill("Гражданские споры должен рассматривать профессиональный судья.");
   await page.setViewportSize({ width: 390, height: 844 });
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
@@ -365,7 +379,7 @@ test("automatic options can be rerolled, edited and confirmed without a question
     path: ".impeccable/review/automatic-debates-mobile.png",
     fullPage: true,
   });
-  await edited.getByRole("button", { name: "Начать дебаты" }).click();
+  await edited.getByRole("button", { name: "Начать", exact: true }).click();
   await expect(page).toHaveURL(/\/debates\/auto-debate$/);
   expect(confirmed).toEqual({
     topic_id: "judges",

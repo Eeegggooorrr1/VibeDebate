@@ -116,7 +116,7 @@ class LLMUsageEvent(Entity, Base):
     output_tokens: Mapped[int]
     cached_input_tokens: Mapped[int] = mapped_column(default=0, server_default="0")
     reasoning_tokens: Mapped[int] = mapped_column(default=0, server_default="0")
-    estimated_cost: Mapped[Decimal | None] = mapped_column(Numeric(18, 8))
+    estimated_cost: Mapped[Decimal | None] = mapped_column(Numeric(18, 9))
     usage_reported: Mapped[bool] = mapped_column(default=False, server_default="false")
     currency: Mapped[str] = mapped_column(String(3))
     is_estimated: Mapped[bool]

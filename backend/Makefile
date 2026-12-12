@@ -7,4 +7,4 @@ update:
 seed:
 	$(POETRY) run vibedebate
 test:
-	$(POETRY) run pytest tests/current
+	$(POETRY) run pytest

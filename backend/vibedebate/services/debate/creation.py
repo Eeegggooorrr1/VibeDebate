@@ -271,6 +271,18 @@ class DebateCreationService:
         if request.accepted_suggestion:
             seed = ChatSeed(**request.accepted_suggestion.model_dump(exclude={"hint"}))
         elif request.side == ChatSide.DEFENSE:
+            with self.usage.scope(
+                debate.user_id, "chat_topic_check", debate_id=debate.id
+            ):
+                await self.intelligence.check_subtopic(
+                    build_debate_prompt_context(debate)
+                    | {
+                        "side": request.side,
+                        "title": request.title,
+                        "description": request.description,
+                        "candidate": None,
+                    }
+                )
             with self.usage.scope(debate.user_id, "defense_seed", debate_id=debate.id):
                 seed, _ = await self.intelligence.generate_chat_seed(context)
         else:

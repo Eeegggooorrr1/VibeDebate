@@ -18,6 +18,9 @@ class ContentPolicyStreamFilter:
         if chunk.usage:
             state.usage = chunk.usage
 
+        if chunk.searching and not state.blocked:
+            return [chunk]
+
         if state.blocked:
             return [AIChunk(usage=chunk.usage)] if chunk.usage else []
 

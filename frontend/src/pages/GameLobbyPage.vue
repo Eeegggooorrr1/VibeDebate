@@ -101,7 +101,6 @@ onMounted(loadTopics);
       <Swords :size="32" aria-hidden="true" />
       <div>
         <h1>Игровые дебаты</h1>
-        <p class="muted">Четыре раунда, по две карты на сторону.</p>
       </div>
     </header>
 

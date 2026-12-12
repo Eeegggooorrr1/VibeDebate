@@ -34,8 +34,20 @@ export interface Message {
   sequence_no: number;
   role: string;
   content: string;
+  sources?: MessageSource[];
   generation_status: string;
   client_request_id: string | null;
+}
+export interface MessageSource {
+  url: string;
+  title: string;
+  start_index?: number | null;
+  end_index?: number | null;
+}
+export type DebateModel = "deepseek-flash" | "deepseek-v4-pro";
+export interface ChatReplyOptions {
+  model: DebateModel;
+  web_search: boolean;
 }
 export interface Topic {
   id: string;

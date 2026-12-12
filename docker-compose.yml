@@ -24,6 +24,7 @@ x-frontend-build: &frontend-build
 services:
   redis:
     image: redis:7.4-alpine
+    restart: unless-stopped
     command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru", "--save", "", "--appendonly", "no"]
     ports: ["127.0.0.1:${REDIS_PORT:?Set REDIS_PORT in .env}:6379"]
     healthcheck:
@@ -33,6 +34,7 @@ services:
       retries: 30
   db:
     image: postgres:17.7-alpine3.23
+    restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
@@ -46,6 +48,7 @@ services:
       retries: 30
   keycloak:
     image: quay.io/keycloak/keycloak:26.4.2
+    restart: unless-stopped
     command: ["start-dev", "--import-realm", "--spi-theme--cache-themes=false", "--spi-theme--cache-templates=false", "--spi-theme--static-max-age=-1"]
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN}
@@ -143,12 +146,16 @@ services:
         condition: service_completed_successfully
   backend:
     image: vibedebate-backend
+    restart: unless-stopped
     build: *backend-build
     env_file: *backend-env-files
     environment:
       <<: *backend-environment
       FORWARDED_ALLOW_IPS: ${FRONTEND_PROXY_IPV4:?Set FRONTEND_PROXY_IPV4 in .env}
-    networks: [default, frontend-proxy]
+    networks:
+      default:
+      frontend-proxy:
+        ipv4_address: ${BACKEND_PROXY_IPV4:?Set BACKEND_PROXY_IPV4 in .env}
     ports: ["127.0.0.1:8000:8000"]
     depends_on:
       redis:
@@ -171,6 +178,7 @@ services:
       retries: 20
   frontend:
     build: *frontend-build
+    restart: unless-stopped
     networks:
       frontend-proxy:
         ipv4_address: ${FRONTEND_PROXY_IPV4:?Set FRONTEND_PROXY_IPV4 in .env}

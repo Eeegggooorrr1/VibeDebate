@@ -61,15 +61,15 @@ export function useAdmin() {
   const userFilter = reactive({
     status: "" as UserStatus | "",
     suspicious: false,
-    sort: "tokens" as UserSort,
+    sort: "cost" as UserSort,
   });
   const usageFilters = reactive({
     operation: "",
     provider: "",
     model: "",
     status: "",
-    group_by: "operation" as UsageDimension,
-    sort: "tokens" as UsageSort,
+    group_by: "model" as UsageDimension,
+    sort: "cost" as UsageSort,
   });
   const eventStatus = ref("");
   const eventUserId = ref("");

@@ -19,6 +19,10 @@ class DeckDraft(GameOutput):
     principle: CardDraft
 
 
+class GameTopicReview(GameOutput):
+    accepted: bool = Field(strict=True)
+
+
 class GameReply(GameOutput):
     text: str = Field(min_length=1)
 

@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
+from vibedebate.ai.debates.exceptions import DebateSetupRejectedError
 from vibedebate.ai.generation.service import StructuredGenerationService
 from vibedebate.ai.prompts.service import PromptRenderer
 from vibedebate.ai.providers.dto import AIGenerationOptions
@@ -14,7 +15,14 @@ from vibedebate.ai.usage.context import AIUsageContext
 from vibedebate.schemas.responses.game import GameCard, GameRound, GameVerdict
 
 from .config import GameAISettings
-from .dto import DeckDraft, GameOpening, GameReply, JudgeDecision, NormalizedGame
+from .dto import (
+    DeckDraft,
+    GameOpening,
+    GameReply,
+    GameTopicReview,
+    JudgeDecision,
+    NormalizedGame,
+)
 
 
 @dataclass
@@ -23,6 +31,15 @@ class GameIntelligence:
     prompts: PromptRenderer
     retry: AIRetryService
     settings: GameAISettings
+
+    async def check_topic(self, topic: str) -> None:
+        review, _ = await self.generation.generate(
+            GameTopicReview,
+            self.prompts.render_template("tasks/game/topic_review.jinja"),
+            {"topic": topic},
+        )
+        if not review.accepted:
+            raise DebateSetupRejectedError("topic")
 
     async def decks(
         self, topic: str, player: str, opponent: str

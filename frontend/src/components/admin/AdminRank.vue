@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { number } from "../../features/admin/format";
+import { dollars, number } from "../../features/admin/format";
 const props = defineProps<{
   rows: { key: string; value: number; label: string }[];
   title: string;
+  money?: boolean;
 }>();
-const max = computed(() => Math.max(1, ...props.rows.map((row) => row.value)));
+const max = computed(
+  () => Math.max(0, ...props.rows.map((row) => row.value)) || 1,
+);
 </script>
 
 <template>
@@ -15,7 +18,7 @@ const max = computed(() => Math.max(1, ...props.rows.map((row) => row.value)));
     <ul v-else>
       <li v-for="row in rows" :key="row.key">
         <span>{{ row.label }}</span
-        ><strong>{{ number(row.value) }}</strong>
+        ><strong>{{ (money ? dollars : number)(row.value) }}</strong>
         <span class="admin-rank-track" aria-hidden="true"
           ><span :style="{ width: `${(100 * row.value) / max}%` }"
         /></span>

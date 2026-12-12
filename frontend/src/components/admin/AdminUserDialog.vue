@@ -3,13 +3,14 @@ import { Ban, ShieldCheck, X } from "@lucide/vue";
 import { onMounted, ref, watch } from "vue";
 import type { UserDetails } from "../../api/admin-contracts";
 import {
+  cost,
+  dollars,
   labelKey,
   labelTime,
   latency,
   number,
   signalLabels,
   statusLabels,
-  tokens,
 } from "../../features/admin/format";
 import AdminChart from "./AdminChart.vue";
 import AdminRank from "./AdminRank.vue";
@@ -108,8 +109,8 @@ function close() {
             <dd>{{ number(data.activity.totals.chats) }}</dd>
           </div>
           <div>
-            <dt>Токены</dt>
-            <dd>{{ number(tokens(data.usage.totals)) }}</dd>
+            <dt>Расход на модели</dt>
+            <dd>{{ dollars(cost(data.usage.totals)) }}</dd>
           </div>
           <div>
             <dt>Реплики</dt>
@@ -129,20 +130,11 @@ function close() {
             ]"
           />
           <AdminChart
-            title="Расход токенов"
-            :value="number(tokens(data.usage.totals))"
+            title="Расход на модели"
+            money
+            :value="dollars(cost(data.usage.totals))"
             :days="data.usage.days.map((d) => d.day)"
-            :series="[
-              {
-                label: 'Вход',
-                values: data.usage.days.map((d) => d.input_tokens),
-              },
-              {
-                label: 'Выход',
-                tone: 'bronze',
-                values: data.usage.days.map((d) => d.output_tokens),
-              },
-            ]"
+            :series="[{ label: 'USD', values: data.usage.days.map(cost) }]"
           />
         </div>
         <details class="admin-module admin-disclosure">
@@ -166,12 +158,13 @@ function close() {
             </div>
           </dl>
           <AdminRank
-            title="Токены по операциям"
+            title="Расход по операциям"
+            money
             :rows="
               data.usage.groups.map((row) => ({
                 key: row.key,
                 label: labelKey(row.key),
-                value: tokens(row),
+                value: cost(row),
               }))
             "
           />

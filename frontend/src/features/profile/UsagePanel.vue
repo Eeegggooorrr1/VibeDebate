@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, inject, onMounted, ref, watch } from "vue";
 import AppButton from "../../components/ui/AppButton.vue";
 import LiquidDisclosure from "../../components/ui/LiquidDisclosure.vue";
 import { useUsage } from "./useUsage";
+import { openSubscriptionKey } from "./useSubscriptionOffer";
 import "../../styles/features/usage.css";
 
-const { report, period, loading, saving, error, load, change } = useUsage();
+const { report, period, loading, saving, error, load, cancelDemo } = useUsage();
+const openSubscription = inject(openSubscriptionKey);
 const selected = ref("");
 const date = new Intl.DateTimeFormat("ru-RU", {
   day: "numeric",
@@ -138,17 +140,14 @@ function dayLabel(day: string) {
           <p v-if="report.expires_at" class="muted">
             Pro до {{ date.format(new Date(report.expires_at)) }}
           </p>
-          <AppButton
-            v-if="report.plan === 'free'"
-            :busy="saving"
-            @click="change(true)"
+          <AppButton v-if="report.plan === 'free'" @click="openSubscription?.()"
             >Подключить Pro</AppButton
           >
           <AppButton
-            v-else
+            v-else-if="report.can_cancel_demo"
             variant="secondary"
             :busy="saving"
-            @click="change(false)"
+            @click="cancelDemo"
             >Перейти на Free</AppButton
           >
         </footer>

@@ -52,14 +52,11 @@ test("persona catalog, keyboard difficulty slider and two simpleton modes", asyn
   });
   await page.goto("/debates/new");
   await page.getByRole("link", { name: /Продвинутый/ }).click();
-  const next = page.getByRole("button", { name: "Продолжить", exact: true });
-  await next.click();
+  await page.getByRole("button", { name: "Философия", exact: true }).click();
   await page.getByRole("button", { name: "Свобода воли", exact: true }).click();
-  await next.click();
   await page
     .getByRole("button", { name: "Свобода существует", exact: true })
     .click();
-  await next.click();
   await expect(page.locator(".persona-choice")).toHaveCount(8);
   await expect
     .poll(() =>
@@ -84,7 +81,6 @@ test("persona catalog, keyboard difficulty slider and two simpleton modes", asyn
     page.getByRole("button", { name: /^Базовый оппонент/ }),
   ).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: /^Мартин Хайдеггер/ }).click();
-  await next.click();
   const slider = page.getByRole("slider", { name: "Сложность", exact: true });
   await slider.focus();
   await slider.press("End");
@@ -101,7 +97,6 @@ test("persona catalog, keyboard difficulty slider and two simpleton modes", asyn
   });
   await page.getByRole("button", { name: "Назад", exact: true }).click();
   await page.getByRole("button", { name: /^Простак/ }).click();
-  await next.click();
   await expect(slider).toHaveAttribute("max", "1");
   await slider.focus();
   await slider.press("End");

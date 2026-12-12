@@ -1,0 +1,278 @@
+name: vibedebate-production
+
+x-restricted: &restricted
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  read_only: true
+
+x-app-db: &app-db
+  POSTGRES_HOST: db
+  POSTGRES_PORT: 5432
+  POSTGRES_DB: vibedebate
+
+x-backend-image: &backend-image
+  image: ${COMPOSE_PROJECT_NAME}-backend
+  build:
+    context: .
+    dockerfile: Dockerfile
+    target: backend-production
+
+x-nginx: &nginx
+  <<: *restricted
+  image: ${COMPOSE_PROJECT_NAME}-nginx
+  entrypoint: [/bin/sh, /etc/vibedebate/start.sh]
+  environment:
+    PUBLIC_HOST: ${PUBLIC_HOST:?Set PUBLIC_HOST}
+    PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN}
+    PUBLIC_HTTPS_PORT: ${PUBLIC_HTTPS_PORT:?Set PUBLIC_HTTPS_PORT}
+    ADMIN_CIDR: ${ADMIN_CIDR:?Set ADMIN_CIDR}
+    API_PROXY_READ_TIMEOUT: ${API_PROXY_READ_TIMEOUT:?Set API_PROXY_READ_TIMEOUT}
+  volumes:
+    - ./infra/production/nginx.conf.template:/etc/vibedebate/nginx.conf.template:ro
+    - ./infra/production/start-nginx.sh:/etc/vibedebate/start.sh:ro
+    - type: bind
+      source: ${TLS_DIRECTORY:?Set TLS_DIRECTORY}
+      target: /etc/vibedebate/tls
+      read_only: true
+      bind:
+        create_host_path: false
+  tmpfs: ["/tmp:uid=101,gid=101,mode=0700,noexec,nosuid,nodev"]
+
+services:
+  db:
+    <<: *restricted
+    image: postgres:17.7-alpine3.23
+    user: "70:70"
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?Set DB_ADMIN_PASSWORD}
+      POSTGRES_INITDB_ARGS: --auth-local=peer --auth-host=scram-sha-256
+      PGDATA: /var/lib/postgresql/data/pgdata
+    networks: [database]
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    tmpfs:
+      - /var/run/postgresql:uid=70,gid=70,mode=3777
+      - /tmp:mode=1777,noexec,nosuid,nodev
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres, -d, postgres]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  db-bootstrap:
+    <<: *restricted
+    image: postgres:17.7-alpine3.23
+    user: "70:70"
+    entrypoint: [psql, -X, -h, db, -U, postgres, -d, postgres, -f, /bootstrap.sql]
+    environment:
+      PGPASSWORD: ${DB_ADMIN_PASSWORD:?Set DB_ADMIN_PASSWORD}
+      DB_MIGRATION_PASSWORD: ${DB_MIGRATION_PASSWORD:?Set DB_MIGRATION_PASSWORD}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:?Set DB_APP_PASSWORD}
+      DB_IDENTITY_PASSWORD: ${DB_IDENTITY_PASSWORD:?Set DB_IDENTITY_PASSWORD}
+    volumes: [./infra/production/db-bootstrap.sql:/bootstrap.sql:ro]
+    networks: [database]
+    depends_on:
+      db: {condition: service_healthy}
+
+  migrate:
+    <<: [*backend-image, *restricted]
+    command: [alembic, upgrade, head]
+    environment:
+      <<: *app-db
+      POSTGRES_USER: vibedebate_migrator
+      POSTGRES_PASSWORD: ${DB_MIGRATION_PASSWORD:?Set DB_MIGRATION_PASSWORD}
+    networks: [database]
+    depends_on:
+      db-bootstrap: {condition: service_completed_successfully}
+
+  db-grants:
+    <<: *restricted
+    image: postgres:17.7-alpine3.23
+    user: "70:70"
+    entrypoint: [psql, -X, -h, db, -U, vibedebate_migrator, -d, vibedebate, -f, /grants.sql]
+    environment:
+      PGPASSWORD: ${DB_MIGRATION_PASSWORD:?Set DB_MIGRATION_PASSWORD}
+    volumes: [./infra/production/db-grants.sql:/grants.sql:ro]
+    networks: [database]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+
+  seed:
+    <<: [*backend-image, *restricted]
+    command: [vibedebate]
+    env_file:
+      - path: ${PROD_APPLICATION_ENV_FILE:?Set PROD_APPLICATION_ENV_FILE}
+        required: false
+    environment:
+      <<: *app-db
+      POSTGRES_USER: vibedebate_app
+      POSTGRES_PASSWORD: ${DB_APP_PASSWORD:?Set DB_APP_PASSWORD}
+      REDIS_URL: redis://redis:6379/0
+      CACHE_NAMESPACE: ${CACHE_NAMESPACE:?Set CACHE_NAMESPACE}
+    networks: [database, cache]
+    depends_on:
+      db-grants: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+
+  redis:
+    <<: *restricted
+    image: redis:7.4-alpine
+    user: "999:1000"
+    restart: unless-stopped
+    command: [redis-server, --save, "", --appendonly, "no", --dir, /tmp, --maxmemory, "${REDIS_MAXMEMORY:?Set REDIS_MAXMEMORY}", --maxmemory-policy, allkeys-lru]
+    networks: [cache]
+    tmpfs: ["/tmp:mode=1777,noexec,nosuid,nodev"]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  keycloak:
+    <<: *restricted
+    build:
+      context: .
+      dockerfile: infra/production/keycloak.Dockerfile
+    restart: unless-stopped
+    environment:
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN}
+      KC_HOSTNAME: ${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN}
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_PROXY_TRUSTED_ADDRESSES: ${PROXY_IP:?Set PROXY_IP}
+      KC_CACHE: local
+      KC_DB_URL: jdbc:postgresql://db:5432/vibedebate_identity
+      KC_DB_USERNAME: vibedebate_identity
+      KC_DB_PASSWORD: ${DB_IDENTITY_PASSWORD:?Set DB_IDENTITY_PASSWORD}
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:?Set KEYCLOAK_ADMIN}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD}
+      KEYCLOAK_SERVICE_CLIENT_SECRET: ${KEYCLOAK_SERVICE_CLIENT_SECRET:?Set KEYCLOAK_SERVICE_CLIENT_SECRET}
+    networks:
+      database:
+      proxy:
+        ipv4_address: ${IDENTITY_PROXY_IP:?Set IDENTITY_PROXY_IP}
+    tmpfs:
+      - /tmp:uid=1000,gid=0,mode=1777,nosuid,nodev
+      - /opt/keycloak/data:uid=1000,gid=0,mode=0700,nosuid,nodev
+    depends_on:
+      db-bootstrap: {condition: service_completed_successfully}
+    healthcheck:
+      test: [CMD-SHELL, "bash -ec 'exec 3<>/dev/tcp/127.0.0.1/9000; printf \"GET /health/ready HTTP/1.0\\r\\n\\r\\n\" >&3; read -r status <&3; [[ \"$$status\" == *\" 200 \"* ]]'"]
+      interval: 3s
+      timeout: 3s
+      start_period: 35s
+      retries: 30
+
+  identity-config:
+    <<: *restricted
+    image: quay.io/keycloak/keycloak:26.4.2
+    user: "1000:0"
+    entrypoint: [/bin/sh, /configure-theme.sh]
+    environment:
+      KCADM_CONFIG: /tmp/kcadm.config
+      THEME_ADMIN: ${KEYCLOAK_ADMIN:?Set KEYCLOAK_ADMIN}
+      THEME_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD}
+    volumes: [./frontend/scripts/configure-theme.sh:/configure-theme.sh:ro]
+    tmpfs: ["/tmp:uid=1000,gid=0,mode=0700,nosuid,nodev"]
+    networks: [database]
+    depends_on:
+      keycloak: {condition: service_healthy}
+
+  backend:
+    <<: [*backend-image, *restricted]
+    command: [uvicorn, "vibedebate.main:create_app", --factory, --host, 0.0.0.0, --port, "8000", --no-access-log]
+    restart: unless-stopped
+    env_file:
+      - path: ${PROD_APPLICATION_ENV_FILE:?Set PROD_APPLICATION_ENV_FILE}
+        required: false
+    environment:
+      <<: *app-db
+      POSTGRES_USER: vibedebate_app
+      POSTGRES_PASSWORD: ${DB_APP_PASSWORD:?Set DB_APP_PASSWORD}
+      API_DOCS_ENABLED: "false"
+      FORWARDED_ALLOW_IPS: ${PROXY_IP:?Set PROXY_IP}
+      REDIS_URL: redis://redis:6379/0
+      CACHE_NAMESPACE: ${CACHE_NAMESPACE:?Set CACHE_NAMESPACE}
+      KEYCLOAK_AUDIENCE: vibedebate-api
+      KEYCLOAK_CLIENT_ID: vibedebate-web
+      KEYCLOAK_ISSUER: ${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN}/realms/vibedebate
+      KEYCLOAK_JWKS_URL: http://keycloak:8080/realms/vibedebate/protocol/openid-connect/certs
+      KEYCLOAK_ADMIN_API_URL: http://keycloak:8080/admin/realms/vibedebate
+      KEYCLOAK_ADMIN_TOKEN_URL: http://keycloak:8080/realms/vibedebate/protocol/openid-connect/token
+      KEYCLOAK_SERVICE_CLIENT_ID: vibedebate-backend
+      KEYCLOAK_SERVICE_CLIENT_SECRET: ${KEYCLOAK_SERVICE_CLIENT_SECRET:?Set KEYCLOAK_SERVICE_CLIENT_SECRET}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:?Set DEEPSEEK_BASE_URL}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:?Set DEEPSEEK_MODEL}
+      GUEST_ALTCHA_SIGNING_SECRET: ${GUEST_ALTCHA_SIGNING_SECRET:?Set GUEST_ALTCHA_SIGNING_SECRET}
+      YOOKASSA_SHOP_ID: ${YOOKASSA_SHOP_ID:-}
+      YOOKASSA_SECRET_KEY: ${YOOKASSA_SECRET_KEY:-}
+      YOOKASSA_RETURN_ORIGIN: ${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN}
+      YOOKASSA_WEBHOOK_SECRET: ${YOOKASSA_WEBHOOK_SECRET:-}
+    tmpfs: ["/tmp:mode=1777,noexec,nosuid,nodev"]
+    networks:
+      proxy:
+        ipv4_address: ${BACKEND_PROXY_IP:?Set BACKEND_PROXY_IP}
+      database:
+      cache:
+      egress:
+        gw_priority: 1
+    depends_on:
+      seed: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+      identity-config: {condition: service_completed_successfully}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=5).close()"]
+      interval: 5s
+      timeout: 6s
+      retries: 12
+
+  nginx-check:
+    <<: *nginx
+    profiles: [checks]
+    network_mode: none
+    command: [-t]
+
+  nginx:
+    <<: *nginx
+    build:
+      context: ./frontend
+      target: production
+      args:
+        VITE_API_BASE_URL: /api/v1
+        VITE_KEYCLOAK_URL: ${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN}
+        VITE_KEYCLOAK_REALM: vibedebate
+        VITE_KEYCLOAK_CLIENT_ID: vibedebate-web
+    restart: unless-stopped
+    command: []
+    ports:
+      - "${PUBLIC_BIND_ADDRESS:?Set PUBLIC_BIND_ADDRESS}:${PUBLIC_HTTP_PORT:?Set PUBLIC_HTTP_PORT}:8080"
+      - "${PUBLIC_BIND_ADDRESS:?Set PUBLIC_BIND_ADDRESS}:${PUBLIC_HTTPS_PORT:?Set PUBLIC_HTTPS_PORT}:8443"
+    networks:
+      public:
+      proxy:
+        ipv4_address: ${PROXY_IP:?Set PROXY_IP}
+    depends_on:
+      backend: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:8081/ready"]
+      interval: 5s
+      timeout: 6s
+      retries: 12
+
+networks:
+  public:
+  egress:
+  database: {internal: true}
+  cache: {internal: true}
+  proxy:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${PROXY_SUBNET:?Set PROXY_SUBNET}
+
+volumes:
+  postgres:

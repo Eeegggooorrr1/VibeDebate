@@ -17,10 +17,13 @@ import {
   X,
 } from "@lucide/vue";
 import ChatProgress from "../components/debates/ChatProgress.vue";
+import ChatReplySettings from "../components/debates/ChatReplySettings.vue";
 import ArchiveDialog from "../components/debates/ArchiveDialog.vue";
 import AnalysisPanel from "../components/debates/AnalysisPanel.vue";
 import { useAnalysis } from "../features/debates/useAnalysis";
 import { useSuggestions } from "../features/debates/useSuggestions";
+import { rememberRecentChat } from "../features/debates/recentChat";
+import { useProfile } from "../features/profile/useProfile";
 import GlassDialog from "../components/ui/GlassDialog.vue";
 import LiquidDisclosure from "../components/ui/LiquidDisclosure.vue";
 import MessageContent from "../components/ui/MessageContent.vue";
@@ -35,11 +38,18 @@ import {
   mergeMessage,
   historyCursor,
 } from "../api/debates";
-import type { Debate, Chat, Message, Persona } from "../api/debate-contracts";
+import type {
+  Debate,
+  Chat,
+  ChatReplyOptions,
+  Message,
+  Persona,
+} from "../api/debate-contracts";
 import "../styles/features/debate-analysis.css";
 
 const route = useRoute(),
   router = useRouter();
+const { profile } = useProfile();
 const debate = ref<Debate>(),
   chat = ref<Chat>(),
   messages = ref<Message[]>([]),
@@ -48,6 +58,7 @@ const debate = ref<Debate>(),
 const loading = ref(false),
   historyLoading = ref(false),
   sending = ref(false),
+  searching = ref(false),
   creating = ref(false),
   showCreate = ref(false),
   composerOpen = ref(false),
@@ -156,11 +167,17 @@ type PendingTurn = {
   content: string;
   key: string;
   replyToMessageId?: string;
+  options: ChatReplyOptions;
 };
 const pendingTurns = new Map<string, PendingTurn>();
 let pending: PendingTurn | undefined;
 const replyToId = ref("");
 const replyDrafts = new Map<string, string>();
+const chatReplyOptions = new Map<string, ChatReplyOptions>();
+const replyOptions = ref<ChatReplyOptions>({
+  model: "deepseek-flash",
+  web_search: false,
+});
 const replyTarget = computed(() =>
   messages.value.find((m) => m.id === replyToId.value),
 );
@@ -190,6 +207,7 @@ function stop() {
   clearTimeout(timer);
   version++;
   sending.value = false;
+  searching.value = false;
   arrivingMessages.value = [];
 }
 onBeforeUnmount(stop);
@@ -219,6 +237,7 @@ async function load() {
 async function selectChat(id: string) {
   if (chat.value) {
     drafts.set(chat.value.id, draft.value);
+    chatReplyOptions.set(chat.value.id, { ...replyOptions.value });
     if (replyToId.value) replyDrafts.set(chat.value.id, replyToId.value);
     else replyDrafts.delete(chat.value.id);
   }
@@ -229,6 +248,11 @@ async function selectChat(id: string) {
   chatError.value = "";
 
   pending = pendingTurns.get(id);
+  replyOptions.value = pending?.options ??
+    chatReplyOptions.get(id) ?? {
+      model: "deepseek-flash",
+      web_search: false,
+    };
   replyToId.value = pending?.replyToMessageId || replyDrafts.get(id) || "";
   draft.value = drafts.get(id) || pending?.content || "";
   composerOpen.value = false;
@@ -237,11 +261,13 @@ async function selectChat(id: string) {
       request<Chat>(`/chats/${id}`),
       allPages<Message>(`/chats/${id}/messages`),
     ]);
-    if (current !== version) return;
+    if (current !== version || route.params.chatId !== id) return;
     if (c.debate_id !== debate.value?.id)
       throw new Error("Чат не относится к этим дебатам.");
     chat.value = c;
     messages.value = m;
+    if (!["completed", "closed", "archived"].includes(c.status))
+      rememberRecentChat(profile.value?.id, { debateId: c.debate_id, chatId: c.id });
     if (
       pending?.chat === id &&
       m.some((item) => item.client_request_id === pending?.key)
@@ -362,6 +388,7 @@ async function send() {
     content,
     key: crypto.randomUUID(),
     replyToMessageId: replyToId.value || undefined,
+    options: { ...replyOptions.value },
   };
   pendingTurns.set(id, pending);
   controller = new AbortController();
@@ -393,7 +420,9 @@ async function send() {
       controller.signal,
       (event, data) => {
         if (current !== version) return;
+        if (event === "web_search_started") searching.value = true;
         if (event === "delta") {
+          searching.value = false;
           streamedText += data.content;
           streamFrame ??= requestAnimationFrame(() => {
             if (flushStream()) scroll();
@@ -432,6 +461,7 @@ async function send() {
         scroll();
       },
       pending.replyToMessageId,
+      pending.options,
     );
     if (!ended)
       throw new Error("Соединение прервано. Восстанавливаем историю.");
@@ -447,6 +477,7 @@ async function send() {
     if (flushStream()) scroll();
     if (current === version) {
       sending.value = false;
+      searching.value = false;
       if (!historyConfirmed) await refresh();
       try {
         const c = await request<Chat>(`/chats/${id}`);
@@ -815,6 +846,7 @@ watch(
                 </button>
                 <MessageContent
                   v-if="m.role === 'assistant'"
+                  :sources="m.sources"
                   :content="
                     m.content ||
                     (m.generation_status === 'generating'
@@ -834,7 +866,9 @@ watch(
               {{ chatError }}
             </p>
             <div v-if="sending || blocked" class="conversation-status">
-              <span v-if="sending" role="status">Оппонент отвечает…</span
+              <span v-if="sending" role="status">{{
+                searching ? "Проверяем факты…" : "Оппонент отвечает…"
+              }}</span
               ><span v-else-if="blocked" role="status"
                 >Ответ ещё готовится. Проверяем историю…</span
               >
@@ -887,8 +921,18 @@ watch(
                     ['completed', 'closed', 'archived'].includes(chat.status)
                   "
                 />
-                <div>
-                  <span class="muted">{{ draft.length }} / 12000</span
+                <ChatReplySettings
+                  v-model:model="replyOptions.model"
+                  v-model:search="replyOptions.web_search"
+                  :disabled="
+                    sending ||
+                    !!pending ||
+                    blocked ||
+                    ['completed', 'closed', 'archived'].includes(chat.status)
+                  "
+                >
+                  <span class="muted chat-reply-count"
+                    >{{ draft.length }} / 12000</span
                   ><AppButton
                     type="submit"
                     :busy="sending"
@@ -900,7 +944,7 @@ watch(
                     "
                     >Отправить</AppButton
                   >
-                </div>
+                </ChatReplySettings>
                 <p
                   v-if="
                     ['completed', 'closed', 'archived'].includes(chat.status)

@@ -1,0 +1,144 @@
+.subscription-plans {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 12px;
+}
+
+.subscription-plan {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-control);
+  background: var(--glass-inset);
+  padding: clamp(14px, 3vw, 22px);
+}
+
+.subscription-plan--pro {
+  border-color: var(--color-accent);
+}
+
+.subscription-plan h3 {
+  margin: 0;
+  font-size: 24px;
+}
+
+.subscription-plan--pro h3,
+.subscription-plan li svg,
+.subscription-current {
+  color: var(--color-accent);
+}
+
+.subscription-plan p,
+.subscription-plan ul {
+  margin: 0;
+}
+
+.subscription-plan ul {
+  display: grid;
+  gap: 8px;
+  padding: 5px 0 0;
+  list-style: none;
+  color: var(--color-muted);
+  font-size: 14px;
+}
+
+.subscription-plan li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.subscription-plan li svg {
+  margin-block-start: 2px;
+  flex: none;
+}
+
+.subscription-current {
+  font-size: 14px;
+  margin-top: auto;
+  padding-top: 6px;
+}
+
+.subscription-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin-block-start: 18px;
+  color: var(--color-muted);
+}
+
+.subscription-checkout {
+  margin-block-start: 18px;
+}
+
+.subscription-receipt {
+  display: grid;
+  gap: 7px;
+}
+
+.subscription-unavailable {
+  margin: 18px 0 0;
+}
+
+.payment-return {
+  display: grid;
+  gap: 12px;
+}
+
+.payment-return h1,
+.payment-return p {
+  margin: 0;
+}
+
+.payment-return .subscription-actions {
+  margin-block-start: 4px;
+}
+
+@media (max-width: 480px) {
+  .subscription-plans {
+    gap: 8px;
+  }
+
+  .subscription-plan {
+    gap: 8px;
+    padding: 12px;
+  }
+
+  .subscription-checkout,
+  .subscription-checkout .subscription-actions {
+    margin-block-start: 12px;
+  }
+
+  .subscription-checkout small {
+    order: -1;
+  }
+}
+
+.subscription-offer {
+  position: fixed;
+  inset-inline-end: clamp(12px, 3vw, 32px);
+  inset-block-end: max(12px, env(safe-area-inset-bottom));
+  z-index: 20;
+  width: min(386px, calc(100% - 24px));
+  padding: 16px;
+  background: var(--color-ground);
+}
+
+.subscription-offer h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.subscription-offer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.subscription-offer p {
+  margin: 3px 0 14px;
+  color: var(--color-muted);
+}

@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from vibedebate.models.catalog import Topic, TopicCategory, OpponentPersona
 from vibedebate.models.debate import Debate, DebateChat, ChatMessage
 from vibedebate.schemas.responses.debate import MessageResponse
+from vibedebate.ai.providers.dto import AISource
 from vibedebate.schemas.internal.progression import ProgressState
 from vibedebate.models.base import Base
 from vibedebate.models.analysis import MessageAnalysis, AnalysisIssue
@@ -489,10 +490,12 @@ class DebateRepository:
         content: str,
         *,
         failed: bool,
+        sources: list[AISource] | None = None,
     ) -> MessageResponse:
         message = await self.session.get(ChatMessage, message_id, with_for_update=True)
 
         message.content = content
+        message.sources = [source.model_dump(mode="json") for source in sources or []]
         message.generation_status = "failed" if failed else "completed"
         message.completed_at = datetime.now(timezone.utc)
         await self.session.flush()

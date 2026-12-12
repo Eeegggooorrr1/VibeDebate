@@ -7,12 +7,12 @@ import type {
   UsageReport,
 } from "../../api/admin-contracts";
 import {
+  cost,
+  dollars,
   labelKey,
   latency,
   number,
   percent,
-  shortNumber,
-  tokens,
 } from "../../features/admin/format";
 import AdminChart from "./AdminChart.vue";
 import AdminRank from "./AdminRank.vue";
@@ -142,18 +142,12 @@ function options(key: UsageDimension) {
       <div class="admin-chart-grid" :aria-busy="usageBusy">
         <AdminChart
           wide
-          title="Расход токенов"
-          unit="Вход и выход"
-          :value="shortNumber(tokens(usage.totals))"
+          title="Расход на модели"
+          unit="По пиковому тарифу"
+          money
+          :value="dollars(cost(usage.totals))"
           :days="usage.days.map((d) => d.day)"
-          :series="[
-            { label: 'Вход', values: usage.days.map((d) => d.input_tokens) },
-            {
-              label: 'Выход',
-              tone: 'bronze',
-              values: usage.days.map((d) => d.output_tokens),
-            },
-          ]"
+          :series="[{ label: 'USD', values: usage.days.map(cost) }]"
         />
         <AdminChart
           title="Вызовы ИИ"
@@ -212,23 +206,6 @@ function options(key: UsageDimension) {
             {{ percent(usage.totals.usage_reported, usage.totals.requests) }}
           </dd>
         </div>
-        <div>
-          <dt>Стоимость по журналу</dt>
-          <dd v-if="!usage.costs.length">—</dd>
-          <dd
-            v-for="cost in usage.costs"
-            :key="`${cost.currency}-${cost.estimated}`"
-            :title="`${number(cost.requests)} вызовов`"
-          >
-            {{ cost.estimated ? "≈" : ""
-            }}{{
-              Number(cost.amount).toLocaleString("ru-RU", {
-                maximumFractionDigits: 6,
-              })
-            }}
-            {{ cost.currency }}
-          </dd>
-        </div>
       </dl>
       <section
         class="admin-module admin-breakdown"
@@ -250,6 +227,7 @@ function options(key: UsageDimension) {
             >
             <label class="admin-field"
               >Сортировка<select v-model="filters.sort">
+                <option value="cost">Расход</option>
                 <option value="tokens">Токены</option>
                 <option value="requests">Вызовы</option>
                 <option value="failed">Ошибки</option>
@@ -267,6 +245,7 @@ function options(key: UsageDimension) {
               <tr>
                 <th scope="col">Группа</th>
                 <th scope="col">Вызовы</th>
+                <th scope="col">Расход</th>
                 <th scope="col">Вход</th>
                 <th scope="col">Выход</th>
                 <th scope="col">Ошибки</th>
@@ -277,6 +256,7 @@ function options(key: UsageDimension) {
               <tr v-for="row in usage.groups" :key="row.key">
                 <th scope="row">{{ labelKey(row.key) }}</th>
                 <td>{{ number(row.requests) }}</td>
+                <td>{{ dollars(cost(row)) }}</td>
                 <td>{{ number(row.input_tokens) }}</td>
                 <td>{{ number(row.output_tokens) }}</td>
                 <td>{{ number(row.failed) }}</td>

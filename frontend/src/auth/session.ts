@@ -65,10 +65,13 @@ export function useSession() {
     authenticated: readonly(authenticated),
     initialized: readonly(initialized),
     error: readonly(sessionError),
-    login: () =>
+    login: (redirect?: URL) =>
       keycloak.login({
         locale: "ru",
-        redirectUri: `${location.origin}/auth/callback`,
+        redirectUri:
+          redirect?.origin === location.origin
+            ? redirect.href
+            : `${location.origin}/auth/callback`,
       }),
     register: () =>
       keycloak.register({

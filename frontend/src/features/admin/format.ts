@@ -5,6 +5,13 @@ const compact = new Intl.NumberFormat("ru-RU", {
   notation: "compact",
   maximumFractionDigits: 1,
 });
+const usd = new Intl.NumberFormat("ru-RU", {
+  style: "currency",
+  currency: "USD",
+  currencyDisplay: "narrowSymbol",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 6,
+});
 const day = new Intl.DateTimeFormat("ru-RU", {
   day: "numeric",
   month: "short",
@@ -20,12 +27,13 @@ const dateTime = new Intl.DateTimeFormat("ru-RU", {
 
 export const number = (value: number) => integer.format(value);
 export const shortNumber = (value: number) => compact.format(value);
+export const dollars = (value: number | string | undefined) =>
+  usd.format(Number(value ?? 0));
+export const cost = (row: UsageTotals) => Number(row.cost_usd ?? 0);
 export const labelDay = (value: string) =>
   day.format(new Date(`${value}T00:00:00Z`));
 export const labelTime = (value: string | null) =>
   value ? dateTime.format(new Date(value)) : "—";
-export const tokens = (row: UsageTotals) =>
-  row.input_tokens + row.output_tokens;
 export const percent = (n: number, d: number) =>
   d
     ? `${((100 * n) / d).toLocaleString("ru-RU", { maximumFractionDigits: 1 })}%`
@@ -50,7 +58,11 @@ export const signalLabels: Record<Signal, string> = {
   high_daily_tokens: "Высокий суточный расход",
 };
 const labels: Record<string, string> = {
+  "deepseek-flash": "DeepSeek Flash",
+  "deepseek-v4-pro": "DeepSeek Pro",
   opponent_reply: "Ответ оппонента",
+  opponent_search_decision: "Проверка необходимости поиска",
+  opponent_web_research: "Поиск фактов для ответа",
   message_analysis: "Анализ реплики",
   context_summary: "Сжатие контекста",
   exercise_generate: "Генерация упражнения",

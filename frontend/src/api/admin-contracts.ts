@@ -1,7 +1,8 @@
 export type UserStatus = "active" | "banned" | "deleted";
-export type UserSort = "tokens" | "suspicion" | "requests" | "chats" | "newest";
+export type UserSort =
+  "cost" | "tokens" | "suspicion" | "requests" | "chats" | "newest";
 export type UsageDimension = "operation" | "model" | "provider" | "status";
-export type UsageSort = "tokens" | "requests" | "failed" | "latency";
+export type UsageSort = "cost" | "tokens" | "requests" | "failed" | "latency";
 export type Signal =
   | "hourly_burst"
   | "high_failure_rate"
@@ -56,6 +57,7 @@ export interface UsageTotals {
   cached_input_tokens: number;
   reasoning_tokens: number;
   usage_reported: number;
+  cost_usd?: string;
   p95_latency_ms: number | null;
 }
 export interface UsageReport {
@@ -78,6 +80,7 @@ export interface AdminUser {
   last_request_at: string | null;
   requests: number;
   tokens: number;
+  cost_usd?: string;
   chats: number;
   signals: Signal[];
 }
@@ -98,6 +101,8 @@ export interface UsageEvent {
   latency_ms: number;
   input_tokens: number;
   output_tokens: number;
+  estimated_cost?: string | null;
+  currency?: string;
 }
 export interface Page<T> {
   items: T[];

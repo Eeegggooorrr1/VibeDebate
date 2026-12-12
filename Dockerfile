@@ -12,3 +12,6 @@ FROM backend-runtime AS backend-test
 RUN poetry install --with dev --extras test
 COPY backend/tests ./tests
 CMD ["pytest"]
+
+FROM backend-runtime AS backend-production
+USER 10001:10001

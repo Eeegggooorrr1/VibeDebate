@@ -1,7 +1,7 @@
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
 
-from vibedebate.ai.providers.dto import AIGenerationOptions
+from vibedebate.ai.providers.dto import AIGenerationOptions, AIStreamOptions
 
 from .dto import AIMessage, AIResult, AIChunk
 
@@ -20,4 +20,6 @@ class AIProvider(ABC):
     def stream(
         self,
         messages: list[AIMessage],
+        *,
+        options: AIStreamOptions | None = None,
     ) -> AsyncIterator[AIChunk]: ...

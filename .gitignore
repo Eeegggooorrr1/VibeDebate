@@ -56,7 +56,6 @@ GEMINI.md
 /DESIGN.md
 /backend/vibedebate/ai/templates/README.md
 /backend/ADVANCED_DEBATES.md
-/README.md
 /backend/CACHING.md
 /backend/AI_RELIABILITY.md
 /backend/OPTIMIZATION_BACKLOG.md
@@ -64,3 +63,4 @@ GEMINI.md
 /backend/count_lines.py
 /Makefile.branches
 /docs/guest-debate-security.md
+/infra/production/tls/

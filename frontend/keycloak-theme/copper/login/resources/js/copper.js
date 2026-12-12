@@ -7,3 +7,15 @@ document.querySelectorAll('form').forEach((form) => {
     });
   });
 });
+
+const agreement = document.getElementById('termsAccepted');
+const agreementError = document.getElementById('agreement-error');
+
+if (agreement && agreementError) {
+  agreement.addEventListener('change', () => {
+    agreementError.hidden = agreement.checked;
+    agreement.setAttribute('aria-invalid', String(!agreement.checked));
+    if (agreement.checked) agreement.removeAttribute('aria-describedby');
+    else agreement.setAttribute('aria-describedby', agreementError.id);
+  });
+}

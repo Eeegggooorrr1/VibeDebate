@@ -18,7 +18,10 @@ test.beforeEach(async ({ page }) => {
         export const useSession = () => ({
           authenticated,
           error: ref(''),
-          register: async () => location.assign('/guest-auth-test'),
+          register: async () => {
+            location.assign('/guest-auth-test');
+            await new Promise(() => {});
+          },
         });
       `,
     }),
@@ -30,6 +33,25 @@ test.beforeEach(async ({ page }) => {
     }),
   );
   mkdirSync(".impeccable/review", { recursive: true });
+});
+
+test("restoring the landing page after registration re-enables both buttons", async ({
+  page,
+}) => {
+  await page.route("**/guest-auth-test", (route) => route.fulfill({ status: 204 }));
+  await page.goto("/");
+  const register = page.getByRole("button", { name: "Создать аккаунт" });
+  const login = page.getByRole("button", { name: "Войти" });
+  await register.click();
+  await expect(register).toBeDisabled();
+  await expect(login).toBeDisabled();
+
+  await page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+  });
+
+  await expect(register).toBeEnabled();
+  await expect(login).toBeEnabled();
 });
 
 test("a visitor gets one model reply and can register from the demo", async ({
@@ -65,7 +87,7 @@ test("a visitor gets one model reply and can register from the demo", async ({
   });
 
   await page.goto("/");
-  const chat = page.getByRole("region", { name: "Пробные дебаты" });
+  const chat = page.getByRole("region", { name: "Гостевой чат" });
   await expect(chat.getByText(question)).toBeVisible();
   const input = chat.getByRole("textbox", { name: "Ваш аргумент" });
   const send = chat.getByRole("button", { name: "Отправить" });
@@ -197,7 +219,7 @@ test("the daily budget fallback keeps the argument visible", async ({
   );
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  const chat = page.getByRole("region", { name: "Пробные дебаты" });
+  const chat = page.getByRole("region", { name: "Гостевой чат" });
   const input = chat.getByRole("textbox", { name: "Ваш аргумент" });
   const argument = "Так больше людей смогут поступить в университет.";
   await input.fill(argument);

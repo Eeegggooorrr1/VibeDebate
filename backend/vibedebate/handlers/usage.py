@@ -19,12 +19,6 @@ async def usage(
     return await service.report(user, period)
 
 
-@router.post("/subscription/demo", status_code=204)
-async def activate(user: AuthenticatedUser, service: FromDishka[UsageService]):
-    await service.activate(user)
-    return Response(status_code=204)
-
-
 @router.delete("/subscription", status_code=204)
 async def cancel(user: AuthenticatedUser, service: FromDishka[UsageService]):
     await service.cancel(user)

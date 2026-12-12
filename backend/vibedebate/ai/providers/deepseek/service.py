@@ -7,9 +7,10 @@ from email.utils import parsedate_to_datetime
 import httpx
 from pydantic import ValidationError
 
-from vibedebate.ai.providers.dto import AIGenerationOptions
+from vibedebate.ai.providers.dto import AIGenerationOptions, AIStreamOptions
 
 from .config import DeepSeekSettings
+from .search import DeepSeekSearchStream
 from ..dto import AIMessage, AIResult, AIChunk, AIUsage
 from ..exceptions import (
     AIError,
@@ -55,12 +56,13 @@ class DeepSeekProvider(AIProvider):
         stream: bool,
         json_output: bool = False,
         options: AIGenerationOptions | None = None,
+        model: str | None = None,
     ) -> dict:
         if not self.settings.deepseek_api_key:
             raise AINotConfiguredError()
 
         body = {
-            "model": self.settings.deepseek_model,
+            "model": model or self.settings.deepseek_model,
             "messages": [m.model_dump() for m in messages],
             "stream": stream,
             "max_tokens": self.settings.ai_max_output_tokens,
@@ -150,12 +152,20 @@ class DeepSeekProvider(AIProvider):
     async def stream(
         self,
         messages: list[AIMessage],
+        *,
+        options: AIStreamOptions | None = None,
     ) -> AsyncIterator[AIChunk]:
+        if options and options.web_search:
+            async for chunk in self._stream_search(messages, options):
+                yield chunk
+            return
+
         finished = False
 
         try:
             async with self.client.stream(
-                "POST", **self._request(messages, stream=True)
+                "POST",
+                **self._request(messages, stream=True, model=options.model if options else None),
             ) as response:
                 self._check_status(response)
 
@@ -189,12 +199,46 @@ class DeepSeekProvider(AIProvider):
         ) as exc:
             raise AIError() from exc
 
+    async def _stream_search(
+        self, messages: list[AIMessage], options: AIStreamOptions
+    ) -> AsyncIterator[AIChunk]:
+        request = self._request(messages, stream=True, model=options.model)
+        tool = "web_search" if options.model == "deepseek-v4-pro" else "deepseek_web_search"
+        request["url"] = self.settings.deepseek_base_url.rstrip("/") + "/responses"
+        request["json"] = {
+            "model": options.model,
+            "input": [message.model_dump() for message in messages],
+            "reasoning": {"effort": "none"},
+            "max_output_tokens": options.max_output_tokens or self.settings.ai_max_output_tokens,
+            "tools": [{"type": tool}],
+            "tool_choice": "auto",
+            "stream": True,
+        }
+        state = DeepSeekSearchStream()
+
+        try:
+            async with self.client.stream("POST", **request) as response:
+                self._check_status(response)
+                async for line in response.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    chunk = state.parse(line[5:].strip())
+                    if chunk is not None:
+                        yield chunk
+                        if chunk.finished:
+                            return
+        except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as error:
+            raise AIInvalidResponseError() from error
+        raise AIInvalidResponseError("Web-search stream ended prematurely")
+
     def _parse_stream_payload(
         self,
         payload: str,
     ) -> tuple[AIChunk, bool]:
         finished = False
         data = json.loads(payload)
+        if data.get("error"):
+            raise AIInvalidResponseError("Incomplete AI response", usage=self._usage(data.get("usage")))
         choices = data.get("choices", [])
         delta = ""
 

@@ -11,11 +11,13 @@ class SubscriptionPlan(Base):
     __tablename__ = "subscription_plans"
     __table_args__ = (
         CheckConstraint("weekly_tokens > 0", name="weekly_tokens_positive"),
+        CheckConstraint("weekly_budget_usd_nanos > 0", name="weekly_budget_positive"),
         CheckConstraint("duration_months > 0", name="duration_positive"),
     )
 
     key: Mapped[str] = mapped_column(String(32), primary_key=True)
     weekly_tokens: Mapped[int] = mapped_column(BigInteger)
+    weekly_budget_usd_nanos: Mapped[int] = mapped_column(BigInteger)
     duration_months: Mapped[int | None]
 
 
@@ -28,6 +30,7 @@ class UserSubscription(Base):
     plan_key: Mapped[str] = mapped_column(ForeignKey("subscription_plans.key"))
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    source: Mapped[str] = mapped_column(String(16), server_default="demo")
 
 
 class UserUsage(Base):
@@ -35,6 +38,7 @@ class UserUsage(Base):
     __table_args__ = (
         CheckConstraint("period IN ('day', 'week')", name="period"),
         CheckConstraint("tokens >= 0", name="nonnegative"),
+        CheckConstraint("cost_usd_nanos >= 0", name="cost_nonnegative"),
     )
 
     user_id: Mapped[UUID] = mapped_column(
@@ -43,3 +47,4 @@ class UserUsage(Base):
     period: Mapped[str] = mapped_column(String(8), primary_key=True)
     starts_on: Mapped[date] = mapped_column(primary_key=True)
     tokens: Mapped[int] = mapped_column(BigInteger)
+    cost_usd_nanos: Mapped[int] = mapped_column(BigInteger, server_default="0")

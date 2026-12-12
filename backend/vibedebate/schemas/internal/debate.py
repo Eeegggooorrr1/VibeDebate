@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 from vibedebate.schemas.responses.debate import MessageResponse
-from vibedebate.ai.providers.dto import AIMessage
+from vibedebate.ai.providers.dto import AIMessage, AIStreamOptions
 from vibedebate.schemas.internal.analysis import AnalysisContext
 
 
@@ -20,3 +20,4 @@ class PreparedTurn:
     user_id: UUID | None = None
     debate_id: UUID | None = None
     analysis_context: AnalysisContext | None = None
+    stream_options: AIStreamOptions | None = None

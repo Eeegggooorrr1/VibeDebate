@@ -87,6 +87,40 @@ for (const realApi of [false, true])
       await page.getByLabel("Повторите пароль", { exact: true }).fill(password);
       await page.getByLabel("Имя", { exact: true }).fill("Тест");
       await page.getByLabel("Фамилия", { exact: true }).fill("Пользователь");
+      const agreement = page.getByRole("checkbox", {
+        name: "Я принимаю пользовательское соглашение",
+        exact: true,
+      });
+      await expect(agreement).not.toBeChecked();
+      await expect(agreement).toHaveAttribute("required", "");
+      const [agreementPage] = await Promise.all([
+        page.waitForEvent("popup"),
+        page
+          .getByRole("link", {
+            name: "Пользовательское соглашение",
+            exact: true,
+          })
+          .click(),
+      ]);
+      await expect(
+        agreementPage.getByRole("heading", {
+          name: "Пользовательское соглашение",
+        }),
+      ).toBeVisible();
+      await agreementPage.close();
+      await page
+        .locator("#kc-register-form")
+        .evaluate((form: HTMLFormElement) => {
+          form.noValidate = true;
+        });
+      await page
+        .getByRole("button", { name: "Создать аккаунт", exact: true })
+        .click();
+      await expect(page.locator("#agreement-error")).toBeVisible();
+      await page.getByLabel("Пароль", { exact: true }).fill(password);
+      await page.getByLabel("Повторите пароль", { exact: true }).fill(password);
+      await agreement.check();
+      await expect(page.locator("#agreement-error")).toBeHidden();
       await page.screenshot({
         path: ".impeccable/review/registration-desktop.png",
         fullPage: true,

@@ -1,8 +1,9 @@
 from datetime import datetime
 from uuid import UUID
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from typing import Literal
 from vibedebate.ai.analysis.dto import AnalysisDimension, AnalysisIssue
+from vibedebate.ai.providers.dto import AISource
 
 
 class ORMResponse(BaseModel):
@@ -66,6 +67,7 @@ class MessageResponse(ORMResponse):
     sequence_no: int
     role: str
     content: str
+    sources: list[AISource] = Field(default_factory=list)
     generation_status: str
     client_request_id: str | None
     created_at: datetime

@@ -43,6 +43,7 @@ from vibedebate.services.debate.creation import DebateCreationService
 from vibedebate.services.debate.queries import DebateQueryService
 from vibedebate.services.debate.archiving import DebateArchiveService
 from vibedebate.services.debate.turns import DebateTurnService
+from vibedebate.services.debate.web_search import DebateWebSearch
 from vibedebate.services.debate.service import DebateService
 from vibedebate.services.usage import UsageQuota
 from vibedebate.services.user.skills import UserSkillsService
@@ -95,6 +96,7 @@ class DebateProvider(AIProviderRegistry):
     queries = provide(DebateQueryService, scope=Scope.REQUEST)
     archives = provide(DebateArchiveService, scope=Scope.REQUEST)
     turns = provide(DebateTurnService, scope=Scope.REQUEST)
+    web_search = provide(DebateWebSearch, scope=Scope.APP)
     service = provide(DebateService, scope=Scope.REQUEST)
 
     @provide(scope=Scope.APP)

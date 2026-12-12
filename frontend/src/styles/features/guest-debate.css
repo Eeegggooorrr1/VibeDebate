@@ -18,14 +18,6 @@
   letter-spacing: -0.04em;
 }
 
-.guest-intro-copy {
-  max-width: 30ch;
-  margin-block-start: 22px;
-  color: var(--color-muted);
-  font-size: 18px;
-  line-height: 1.55;
-}
-
 .guest-auth {
   display: flex;
   flex-wrap: wrap;
@@ -35,27 +27,17 @@
 
 .guest-chat {
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: 1fr auto;
   min-width: 0;
-  min-height: 380px;
+  min-height: 330px;
   padding: clamp(20px, 3vw, 32px);
-}
-
-.guest-chat-header {
-  border-bottom: 1px solid var(--color-rule);
-  padding-block-end: 16px;
-}
-
-.guest-chat-header h2 {
-  font-size: 18px;
-  font-weight: 500;
 }
 
 .guest-transcript {
   display: grid;
   align-content: start;
   gap: 18px;
-  padding-block: 22px;
+  padding-block-end: 22px;
 }
 
 .guest-turn {
@@ -66,7 +48,7 @@
   overflow-wrap: anywhere;
 }
 
-.guest-turn h3 {
+.guest-turn h2 {
   margin-block-end: 5px;
   color: var(--color-accent);
   font-size: 14px;
@@ -149,12 +131,6 @@
 
   .guest-intro {
     padding: 0;
-  }
-
-  .guest-intro-copy {
-    max-width: 42ch;
-    margin-block-start: 12px;
-    font-size: 16px;
   }
 
   .guest-auth {

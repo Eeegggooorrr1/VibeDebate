@@ -18,6 +18,7 @@ class UsageTotals(BaseModel):
     cached_input_tokens: int = 0
     reasoning_tokens: int = 0
     usage_reported: int = 0
+    cost_usd: Decimal = Decimal(0)
     p95_latency_ms: float | None = None
 
 
@@ -78,6 +79,7 @@ class UserActivity(BaseModel):
     last_request_at: datetime | None = None
     requests: int = 0
     tokens: int = 0
+    cost_usd: Decimal = Decimal(0)
     chats: int = 0
     signals: list[str] = Field(default_factory=list)
 
@@ -111,6 +113,8 @@ class UsageEvent(BaseModel):
     latency_ms: int
     input_tokens: int
     output_tokens: int
+    estimated_cost: Decimal | None = None
+    currency: str = "USD"
 
 
 class EventList(BaseModel):

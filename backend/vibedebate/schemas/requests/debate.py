@@ -1,6 +1,7 @@
 from typing import Annotated, Literal, Self
 from uuid import UUID
 from vibedebate.ai.debates.dto import ChatSuggestion
+from vibedebate.ai.providers.dto import DebateModel
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
@@ -83,3 +84,5 @@ class ChatCreate(DebateInput):
 class MessageCreate(DebateInput):
     reply_to_message_id: UUID | None = None
     content: str = Field(min_length=1, max_length=12000)
+    model: DebateModel | None = None
+    web_search: bool = False

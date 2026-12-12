@@ -5,6 +5,7 @@ import json
 import logging
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -16,7 +17,7 @@ from vibedebate.ai.opponent.dto import OpponentChunk
 from vibedebate.ai.opponent.service import OpponentReplyService
 from vibedebate.ai.personas.service import PersonaRegistry
 from vibedebate.ai.prompts.references import ReplyReferenceRenderer
-from vibedebate.ai.providers.dto import AIMessage
+from vibedebate.ai.providers.dto import AIMessage, AISource, AIStreamOptions
 from vibedebate.ai.providers.exceptions import AIInvalidResponseError
 from vibedebate.ai.usage.context import AIUsageContext
 from vibedebate.repositories.usage.quota import UsageRepository
@@ -38,6 +39,7 @@ from vibedebate.services.debate.analysis import AnalysisService
 from vibedebate.services.debate.compression import ContextCompressionService
 from vibedebate.services.debate.exceptions import ChatInactiveError
 from vibedebate.services.debate.progression import ChatProgressPolicy
+from vibedebate.services.debate.web_search import DebateWebSearch
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +64,7 @@ class DebateTurnService:
     progression: ChatProgressPolicy
     context_repositories: TurnContextRepositoryFactory
     quota: UsageQuota
+    web_search: DebateWebSearch
 
     async def reserve_and_prepare_turn(
         self,
@@ -103,6 +106,10 @@ class DebateTurnService:
             if replay:
                 return snapshot
 
+            if request.model is not None or request.web_search:
+                snapshot.stream_options = AIStreamOptions(
+                    model=request.model or "deepseek-flash", web_search=request.web_search
+                )
             await self.quota.require(UsageRepository(session), chat.user_id)
             await AnalysisRepository(session).insert_pending_analysis(user.id)
 
@@ -151,13 +158,14 @@ class DebateTurnService:
         failed: bool,
         seed: ChatSeed | None = None,
         user_victory: bool = False,
+        sources: list[AISource] | None = None,
     ) -> MessageResponse:
         async with transaction(self.factory) as session:
             repo = DebateRepository(session)
             # Match the chat-first lock order of analysis/progression updates.
             chat = await repo.lock_message_chat(snapshot.response.id)
             result = await repo.save_generated_reply(
-                snapshot.response.id, text, failed=failed
+                snapshot.response.id, text, failed=failed, sources=sources
             )
 
             if user_victory and not failed and chat.status != "archived":
@@ -227,12 +235,22 @@ class DebateTurnService:
         text, completed, persisted = "", False, False
         user_victory = False
         seed = None
+        sources = []
+        searching = False
 
         try:
             yield self._format_turn_started_event(snapshot)
             seed = await self._generate_first_attack_seed(snapshot)
+            if await self.web_search.needs_separate_research(snapshot, seed):
+                searching = True
+                yield self._format_sse_event("web_search_started", {})
+                sources = await self.web_search.attach_evidence(snapshot, seed)
 
             async for chunk in self._stream_metered_reply_chunks(snapshot):
+                if chunk.searching and not searching:
+                    searching = True
+                    yield self._format_sse_event("web_search_started", {})
+
                 if chunk.delta:
                     text += chunk.delta
                     yield self._format_sse_event("delta", {"content": chunk.delta})
@@ -240,12 +258,13 @@ class DebateTurnService:
                 if chunk.finished:
                     completed = True
                     user_victory = chunk.user_victory
+                    sources = chunk.sources or sources
 
             if not completed or not text.strip():
                 raise AIInvalidResponseError("Incomplete AI response")
 
             response = await self.persist_opponent_reply(
-                snapshot, text, False, seed, user_victory=user_victory
+                snapshot, text, False, seed, user_victory=user_victory, sources=sources
             )
 
             persisted = True
@@ -285,6 +304,8 @@ class DebateTurnService:
             ),
             "victory_marker": self.opponent.generate_victory_marker(),
         }
+        if snapshot.stream_options and snapshot.stream_options.web_search:
+            context["web_search_date"] = datetime.now(UTC).date().isoformat()
 
         state = await self.compression.repository.load(repo.session, chat.id)
         after = (
@@ -386,7 +407,10 @@ class DebateTurnService:
             chat_id=snapshot.user.chat_id,
             message_id=snapshot.response.id,
         ):
-            async for chunk in self.opponent.stream_reply(
-                snapshot.messages, snapshot.context.get("victory_marker")
-            ):
+            arguments = (snapshot.messages, snapshot.context.get("victory_marker"))
+            stream = (
+                self.opponent.stream_reply(*arguments, options=snapshot.stream_options)
+                if snapshot.stream_options else self.opponent.stream_reply(*arguments)
+            )
+            async for chunk in stream:
                 yield chunk

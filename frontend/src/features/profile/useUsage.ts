@@ -1,7 +1,6 @@
 import { computed, ref, shallowRef } from "vue";
 import {
-  activateSubscription,
-  cancelSubscription,
+  cancelDemoSubscription,
   getUsage,
   type UsagePeriod,
   type UsageReport,
@@ -53,14 +52,13 @@ function setOwner(userId?: string) {
   if (owner) void load();
 }
 
-async function change(activate: boolean) {
+async function cancelDemo() {
   if (!owner || saving.value) return;
   const userId = owner;
   saving.value = true;
   error.value = "";
   try {
-    if (activate) await activateSubscription();
-    else await cancelSubscription();
+    await cancelDemoSubscription();
     if (owner === userId) await load();
   } catch (reason) {
     if (owner === userId)
@@ -80,7 +78,7 @@ export function useUsage() {
     error,
     load,
     setOwner,
-    change,
+    cancelDemo,
     free: computed(() => report.value?.plan === "free"),
   };
 }

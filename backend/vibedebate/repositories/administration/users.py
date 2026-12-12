@@ -24,6 +24,7 @@ class AdminUserRepository:
             Event.created_at,
             Event.status,
             (Event.input_tokens + Event.output_tokens).label("tokens"),
+            case((Event.currency == "USD", Event.estimated_cost), else_=None).label("cost_usd"),
         ).where(Event.created_at >= query.start, Event.created_at < query.stop)
         chats = select(DebateChat.user_id, func.count().label("chats")).where(
             DebateChat.created_at >= query.start, DebateChat.created_at < query.stop
@@ -38,6 +39,7 @@ class AdminUserRepository:
                 event.user_id,
                 func.count().label("requests"),
                 sum_or_zero(event.tokens).label("tokens"),
+                sum_or_zero(event.cost_usd).label("cost_usd"),
                 func.count().filter(event.status == "failed").label("failed"),
                 func.count().filter(event.status == "blocked").label("blocked"),
                 func.max(event.created_at).label("last_request_at"),
@@ -79,6 +81,7 @@ class AdminUserRepository:
         )
         requests = func.coalesce(usage.c.requests, 0)
         tokens = func.coalesce(usage.c.tokens, 0)
+        cost = func.coalesce(usage.c.cost_usd, 0)
         chat_count = func.coalesce(chats.c.chats, 0)
         statement = (
             select(
@@ -89,6 +92,7 @@ class AdminUserRepository:
                 usage.c.last_request_at,
                 requests.label("requests"),
                 tokens.label("tokens"),
+                cost.label("cost_usd"),
                 chat_count.label("chats"),
                 *(condition.label(key) for key, condition in signal_conditions.items())
             )
@@ -107,6 +111,7 @@ class AdminUserRepository:
             statement,
             {
                 "tokens": tokens,
+                "cost": cost,
                 "requests": requests,
                 "chats": chat_count,
                 "suspicion": score,

@@ -15,11 +15,13 @@ from .dto import (
     ChatSuggestion,
     ChatSuggestionResult,
     DebatePlan,
+    DebatePlanResult,
+    DebateSetupRefusal,
     DefenseSeedResult,
     SubtopicRefusal,
     SubtopicReview,
 )
-from .exceptions import SubtopicRejectedError
+from .exceptions import DebateSetupRejectedError, SubtopicRejectedError
 from .interfaces import DebateIntelligence
 
 
@@ -92,11 +94,15 @@ class TemplateDebateIntelligence(DebateIntelligence):
         self,
         context: dict[str, Any],
     ) -> tuple[DebatePlan, AIUsage]:
-        plan, usage = await self.generation.generate(
-            DebatePlan,
+        result, usage = await self.generation.generate(
+            DebatePlanResult,
             self.prompts.plan_task(self.settings.defense_chat_count, context),
             context,
         )
+
+        plan = result.root
+        if isinstance(plan, DebateSetupRefusal):
+            raise DebateSetupRejectedError(plan.refusal)
 
         if len(plan.chats) != self.settings.defense_chat_count:
             raise AIInvalidResponseError("Incorrect number of defense chats")

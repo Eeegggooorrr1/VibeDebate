@@ -12,6 +12,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.dialects.postgresql import JSONB
 from vibedebate.models.base import Base, Entity, Updated
 
 
@@ -140,6 +141,9 @@ class ChatMessage(Entity, Base):
     sequence_no: Mapped[int]
     role: Mapped[str] = mapped_column(String(16))
     content: Mapped[str] = mapped_column(Text)
+    sources: Mapped[list[dict[str, str | int | None]]] = mapped_column(
+        JSONB, default=list, server_default="[]"
+    )
     is_substantive: Mapped[bool | None]
     generation_status: Mapped[str] = mapped_column(String(16))
     client_request_id: Mapped[str | None] = mapped_column(String(128))

@@ -3,6 +3,7 @@ dist
 test-results
 playwright-report
 .env
+.env.*
 .env.local
 .env.*.local
 keycloak-theme

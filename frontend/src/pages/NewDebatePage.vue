@@ -2,21 +2,18 @@
 import DifficultySlider from "../components/debates/DifficultySlider.vue";
 import PersonaPicker from "../components/debates/PersonaPicker.vue";
 import DebateModePicker from "../components/debates/DebateModePicker.vue";
-import {
-  defaultPersonaId,
-  difficultyLabel,
-  personaImage,
-} from "../features/debates/personas";
+import { defaultPersonaId, personaImage } from "../features/debates/personas";
 import { computed, nextTick, ref, watch } from "vue";
+import { ArrowRight, Search } from "@lucide/vue";
 import { useRoute, useRouter } from "vue-router";
 import GlassPanel from "../components/ui/GlassPanel.vue";
-import LiquidDisclosure from "../components/ui/LiquidDisclosure.vue";
 import AppButton from "../components/ui/AppButton.vue";
 import { request } from "../api/http";
-import { allPages, post, failure } from "../api/debates";
+import { post, failure } from "../api/debates";
 import type { Debate, Topic, Persona, Category } from "../api/debate-contracts";
 import AutomaticDebatePanel from "../features/debates/AutomaticDebatePanel.vue";
 import { useProfile } from "../features/profile/useProfile";
+import { useTopicCatalog } from "../features/debates/useTopicCatalog";
 const router = useRouter();
 const route = useRoute();
 const { profile } = useProfile();
@@ -28,51 +25,65 @@ const mode = computed(() =>
 const focusCategory = computed(() =>
   typeof route.query.category === "string" ? route.query.category : undefined,
 );
-const topicsLoading = ref(false);
-const step = ref(0),
-  stepHeading = ref<HTMLElement>();
-const steps = [
-  "Категория",
-  "Тема",
-  "Ваша позиция",
-  "Оппонент",
-  "Сложность",
-  "Всё готово",
-];
-const canContinue = computed(() =>
-  step.value === 1
-    ? custom.value
-      ? !!customTopic.value.trim()
-      : !topicsLoading.value && !!topicId.value
-    : step.value === 2
-      ? !!position.value.trim()
-      : !loading.value,
-);
-async function go(value: number) {
+const catalog = useTopicCatalog();
+const {
+  category,
+  query,
+  filtered,
+  loading: topicsLoading,
+  error: topicError,
+} = catalog;
+const step = ref(0);
+const stepHeading = ref<HTMLElement>();
+const topicList = ref<HTMLElement>();
+const positionField = ref<HTMLTextAreaElement>();
+const customPosition = ref(false);
+function go(value: number) {
+  if (topicList.value) catalog.rememberOffset(topicList.value);
   step.value = value;
-  await nextTick();
-  stepHeading.value?.focus();
+  error.value = "";
 }
 
 const categories = ref<Category[]>([]),
-  topics = ref<Topic[]>([]),
   personas = ref<Persona[]>([]);
-const category = ref(""),
-  topicId = ref(""),
+const selected = ref<Topic>(),
   custom = ref(false),
   customTopic = ref(""),
-  position = ref(""),
+  positions = ref<Record<string, string>>({}),
   persona = ref(""),
   difficulty = ref(1),
   loading = ref(true),
   busy = ref(false),
-  error = ref(""),
-  topicError = ref("");
-const selected = computed(() =>
-  topics.value.find((t) => t.id === topicId.value),
+  error = ref("");
+const topicTitle = computed(() =>
+  custom.value ? customTopic.value.trim() : selected.value?.title,
 );
+const positionKey = computed(() =>
+  custom.value ? "custom" : (selected.value?.id ?? ""),
+);
+const position = computed({
+  get: () => positions.value[positionKey.value] ?? "",
+  set: (value: string) => {
+    positions.value[positionKey.value] = value;
+  },
+});
 const selectedPersona = computed(() =>
   personas.value.find((p) => p.id === persona.value),
+);
+const summary = computed(() =>
+  [
+    {
+      step: 0,
+      label: "Каталог",
+      value: custom.value
+        ? "Своя тема"
+        : (categories.value.find((entry) => entry.id === category.value)
+            ?.name ?? "Все темы"),
+    },
+    { step: 1, label: "Тема", value: topicTitle.value },
+    { step: 2, label: "Позиция", value: position.value.trim() },
+    { step: 3, label: "Оппонент", value: selectedPersona.value?.name },
+  ].filter((entry) => entry.step < step.value && entry.value),
 );
 const levels = computed(
   () =>
@@ -82,25 +93,45 @@ const levels = computed(
 watch(levels, (v) => {
   if (!v.includes(difficulty.value)) difficulty.value = v[0] || 1;
 });
-let topicVersion = 0;
-async function loadTopics() {
-  const version = ++topicVersion;
-  topicError.value = "";
-  topicId.value = "";
-  topics.value = [];
-  topicsLoading.value = true;
-  try {
-    const data = await allPages<Topic>(
-      `/topics${category.value ? `?category_id=${category.value}` : ""}`,
-    );
-    if (version === topicVersion) topics.value = data;
-  } catch (e) {
-    if (version === topicVersion) topicError.value = failure(e);
-  } finally {
-    if (version === topicVersion) topicsLoading.value = false;
-  }
+function chooseCatalog(id?: string) {
+  custom.value = id === undefined;
+  if (id !== undefined) void catalog.load(id);
+  go(1);
 }
-watch(category, loadTopics);
+function chooseTopic(topic: Topic) {
+  selected.value = topic;
+  openPosition();
+}
+function openPosition() {
+  customPosition.value =
+    custom.value ||
+    !selected.value?.default_positions.length ||
+    (Boolean(position.value) &&
+      !selected.value.default_positions.includes(position.value));
+  go(2);
+}
+function choosePosition(value: string) {
+  position.value = value;
+  go(3);
+}
+async function showCustomPosition() {
+  customPosition.value = true;
+  await nextTick();
+  positionField.value?.focus();
+}
+function choosePersona(id: string) {
+  persona.value = id;
+  go(4);
+}
+function afterStep() {
+  stepHeading.value?.focus({ preventScroll: true });
+  catalog.restoreOffset(topicList.value);
+}
+function searchTopics() {
+  if (!topicList.value) return;
+  topicList.value.scrollTop = 0;
+  catalog.rememberOffset(topicList.value);
+}
 async function load() {
   loading.value = true;
   error.value = "";
@@ -110,7 +141,6 @@ async function load() {
       request<Persona[]>("/topics/opponents"),
     ]);
     persona.value = defaultPersonaId(personas.value);
-    await loadTopics();
   } catch (e) {
     error.value = failure(e);
   } finally {
@@ -125,14 +155,20 @@ watch(
   { immediate: true },
 );
 async function create() {
-  if (step.value !== 5 || busy.value) return;
+  if (
+    step.value !== 4 ||
+    busy.value ||
+    !topicTitle.value ||
+    !position.value.trim()
+  )
+    return;
   busy.value = true;
   error.value = "";
   try {
     const debate = await post<Debate>("/debates/advanced", {
       ...(custom.value
         ? { custom_topic: customTopic.value.trim() }
-        : { topic_id: topicId.value }),
+        : { topic_id: selected.value?.id }),
       user_position: position.value.trim(),
       ...(persona.value ? { opponent_persona_id: persona.value } : {}),
       difficulty: difficulty.value,
@@ -143,6 +179,12 @@ async function create() {
   } finally {
     busy.value = false;
   }
+}
+function submit() {
+  if (step.value === 1 && custom.value && topicTitle.value) openPosition();
+  else if (step.value === 2 && customPosition.value && position.value.trim())
+    go(3);
+  else if (step.value === 4) void create();
 }
 </script>
 <template>
@@ -170,30 +212,34 @@ async function create() {
       :category="focusCategory"
     />
     <GlassPanel v-else class="create-panel wizard-panel">
-      <nav class="wizard-progress" aria-label="Этапы создания">
+      <nav
+        v-if="summary.length"
+        class="wizard-summary"
+        aria-label="Выбранные настройки"
+      >
         <button
-          v-for="(name, i) in steps"
-          :key="name"
-          :disabled="i >= step || busy"
-          :aria-current="step === i ? 'step' : undefined"
-          :aria-label="name"
-          @click="go(i)"
+          v-for="entry in summary"
+          :key="entry.step"
+          type="button"
+          :disabled="busy"
+          :aria-label="'Изменить: ' + entry.label + ' — ' + entry.value"
+          :title="entry.value"
+          @click="go(entry.step)"
         >
-          <span>{{ i + 1 }}</span
-          ><span>{{ name }}</span>
+          <span>{{ entry.label }}</span>
+          <strong>{{ entry.value }}</strong>
         </button>
       </nav>
       <p v-if="loading" role="status" class="empty-state">Загружаем каталог…</p>
-      <form
-        v-else
-        class="debate-form"
-        @submit.prevent="step < 5 ? canContinue && go(step + 1) : create()"
-      >
-        <Transition
-          name="step"
-          mode="out-in"
-          @after-enter="stepHeading?.focus()"
-          ><section :key="step" class="wizard-step">
+      <div v-else-if="!personas.length" class="wizard-step">
+        <p v-if="error" role="alert" class="error-message">{{ error }}</p>
+        <AppButton variant="secondary" @click="load"
+          >Обновить каталог</AppButton
+        >
+      </div>
+      <form v-else class="debate-form" @submit.prevent="submit">
+        <Transition name="step" mode="out-in" @after-enter="afterStep">
+          <section :key="step" class="wizard-step">
             <h2 ref="stepHeading" tabindex="-1">
               {{
                 [
@@ -202,54 +248,43 @@ async function create() {
                   "Какую позицию вы займёте?",
                   "Кто будет вашим оппонентом?",
                   "Насколько сложным будет спор?",
-                  "Начнём дебаты?",
                 ][step]
               }}
             </h2>
             <fieldset :disabled="busy">
-              <legend class="sr-only">{{ steps[step] }}</legend>
-              <template v-if="step === 0"
-                ><div class="mode-switch">
-                  <button
-                    type="button"
-                    :aria-pressed="!custom"
-                    @click="custom = false"
-                  >
-                    Из каталога</button
-                  ><button
-                    type="button"
-                    :aria-pressed="custom"
-                    @click="custom = true"
-                  >
-                    Своя тема
-                  </button>
-                </div>
-                <div v-if="!custom" class="wizard-choices">
-                  <button
-                    type="button"
-                    class="layer-choice"
-                    :aria-pressed="category === ''"
-                    @click="category = ''"
-                  >
-                    Все категории</button
-                  ><button
-                    v-for="c in categories"
-                    :key="c.id"
-                    type="button"
-                    class="layer-choice"
-                    :aria-pressed="category === c.id"
-                    @click="category = c.id"
-                  >
-                    {{ c.name }}
-                  </button>
-                </div>
-                <p v-else class="muted">
-                  Сформулируйте собственную тему на следующем шаге.
-                </p></template
-              >
-              <template v-else-if="step === 1"
-                ><label v-if="custom"
-                  >Тема<textarea
+              <legend class="sr-only">Настройки дебатов</legend>
+              <div v-if="step === 0" class="wizard-choices">
+                <button
+                  type="button"
+                  class="layer-choice wizard-action"
+                  @click="chooseCatalog()"
+                >
+                  <strong>Своя тема</strong
+                  ><ArrowRight :size="17" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  class="layer-choice wizard-action"
+                  @click="chooseCatalog('')"
+                >
+                  <strong>Все темы</strong
+                  ><ArrowRight :size="17" aria-hidden="true" />
+                </button>
+                <button
+                  v-for="entry in categories"
+                  :key="entry.id"
+                  type="button"
+                  class="layer-choice wizard-action"
+                  @click="chooseCatalog(entry.id)"
+                >
+                  <strong>{{ entry.name }}</strong
+                  ><ArrowRight :size="17" aria-hidden="true" />
+                </button>
+              </div>
+              <template v-else-if="step === 1">
+                <label v-if="custom"
+                  >Тема
+                  <textarea
                     v-model="customTopic"
                     class="text-input"
                     rows="4"
@@ -257,68 +292,111 @@ async function create() {
                     required
                   />
                 </label>
-                <div
-                  v-else
-                  class="wizard-choices topic-choices"
-                  role="group"
-                  aria-label="Темы"
-                >
-                  <button
-                    v-for="t in topics"
-                    :key="t.id"
-                    type="button"
-                    class="layer-choice"
-                    :aria-pressed="topicId === t.id"
-                    @click="topicId = t.id"
+                <template v-else>
+                  <label class="wizard-search">
+                    <span class="sr-only">Найти тему</span>
+                    <Search :size="18" aria-hidden="true" />
+                    <input
+                      v-model="query"
+                      type="search"
+                      class="text-input"
+                      placeholder="Найти тему"
+                      @input="searchTopics"
+                    />
+                  </label>
+                  <div
+                    ref="topicList"
+                    class="wizard-choices topic-choices"
+                    :class="{ 'topic-choices--filtered': query.trim() }"
+                    role="group"
+                    aria-label="Темы"
+                    :aria-busy="topicsLoading"
                   >
-                    <strong>{{ t.title }}</strong
-                    ><span>{{ t.description }}</span>
-                  </button>
-                  <p
-                    v-if="!topics.length && !topicError && !topicsLoading"
-                    class="muted"
-                  >
-                    Тем в этой категории пока нет. Выберите другую категорию или
-                    предложите свою тему.
-                  </p>
-                </div>
-                <p v-if="topicError" role="alert" class="error-message">
-                  {{ topicError }}
-                  <button type="button" @click="loadTopics">Повторить</button>
-                </p></template
-              >
-              <template v-else-if="step === 2"
-                ><GlassPanel inset class="wizard-context">{{
-                  custom ? customTopic : selected?.title
-                }}</GlassPanel>
+                    <p v-if="topicsLoading" role="status" class="empty-state">
+                      Загружаем темы…
+                    </p>
+                    <p
+                      v-else-if="topicError"
+                      role="alert"
+                      class="error-message"
+                    >
+                      {{ topicError }}
+                      <button type="button" @click="catalog.load()">
+                        Повторить
+                      </button>
+                    </p>
+                    <template v-else>
+                      <button
+                        v-for="topic in filtered"
+                        :key="topic.id"
+                        type="button"
+                        class="layer-choice"
+                        @click="chooseTopic(topic)"
+                      >
+                        <strong>{{ topic.title }}</strong>
+                        <span v-if="topic.description">{{
+                          topic.description
+                        }}</span>
+                      </button>
+                      <p v-if="!filtered.length" class="empty-state">
+                        {{
+                          query.trim()
+                            ? "По этому запросу ничего не найдено."
+                            : "В этой категории пока нет тем."
+                        }}
+                      </p>
+                    </template>
+                  </div>
+                </template>
+              </template>
+              <template v-else-if="step === 2">
                 <div
                   v-if="!custom && selected?.default_positions.length"
                   class="wizard-choices"
                 >
                   <button
-                    v-for="p in selected.default_positions"
-                    :key="p"
+                    v-for="entry in selected.default_positions"
+                    :key="entry"
                     type="button"
-                    class="layer-choice"
-                    :aria-pressed="position === p"
-                    @click="position = p"
+                    class="layer-choice wizard-action"
+                    @click="choosePosition(entry)"
                   >
-                    {{ p }}
+                    <strong>{{ entry }}</strong
+                    ><ArrowRight :size="17" aria-hidden="true" />
+                  </button>
+                  <button
+                    v-if="!customPosition"
+                    type="button"
+                    class="layer-choice wizard-action"
+                    @click="showCustomPosition"
+                  >
+                    <strong>Своя позиция</strong
+                    ><ArrowRight :size="17" aria-hidden="true" />
                   </button>
                 </div>
-                <label
-                  >Ваша позиция<textarea
+                <label v-if="customPosition"
+                  >Ваша позиция
+                  <textarea
+                    ref="positionField"
                     v-model="position"
                     class="text-input"
-                    required
-                    maxlength="4000"
                     rows="4"
-                  /></label
-              ></template>
-              <template v-else-if="step === 3"
-                ><PersonaPicker v-model="persona" :personas="personas" />
+                    maxlength="4000"
+                    required
+                  />
+                </label>
               </template>
-              <template v-else-if="step === 4">
+              <PersonaPicker
+                v-else-if="step === 3"
+                :model-value="persona"
+                :personas="personas"
+                @update:model-value="choosePersona"
+              />
+              <template v-else>
+                <GlassPanel inset class="wizard-context">
+                  <h3>{{ topicTitle }}</h3>
+                  <p>{{ position }}</p>
+                </GlassPanel>
                 <p v-if="selectedPersona" class="persona-selection-preview">
                   <img :src="personaImage(selectedPersona)" alt="" />{{
                     selectedPersona.name
@@ -331,50 +409,38 @@ async function create() {
                   :disabled="busy"
                 />
               </template>
-              <template v-else
-                ><GlassPanel inset class="wizard-context"
-                  ><h3>{{ custom ? customTopic : selected?.title }}</h3>
-                  <p>{{ position }}</p></GlassPanel
-                ><LiquidDisclosure
-                  title="Настройки"
-                  :summary="personas.find((p) => p.id === persona)?.name"
-                  ><dl class="review-settings">
-                    <dt>Оппонент</dt>
-                    <dd>
-                      {{
-                        personas.find((p) => p.id === persona)?.name ||
-                        "По умолчанию"
-                      }}
-                    </dd>
-                    <dt>Сложность</dt>
-                    <dd>
-                      {{ difficultyLabel(selectedPersona, difficulty) }}
-                    </dd>
-                  </dl></LiquidDisclosure
-                ></template
-              >
             </fieldset>
-          </section></Transition
-        >
+          </section>
+        </Transition>
         <p v-if="error" class="error-message" role="alert">{{ error }}</p>
-        <footer class="wizard-actions">
+        <footer v-if="step > 0" class="wizard-actions">
           <AppButton
+            type="button"
             variant="quiet"
-            :disabled="step === 0 || busy"
-            @click="go(step - 1)"
-            >Назад</AppButton
-          ><AppButton type="submit" :busy="busy" :disabled="!canContinue">{{
-            busy
-              ? "Готовим дебаты…"
-              : step === 5
-                ? "Начать дебаты"
-                : "Продолжить"
-          }}</AppButton>
+            :disabled="busy"
+            @click="step === 3 ? openPosition() : go(step - 1)"
+          >
+            Назад
+          </AppButton>
+          <AppButton
+            v-if="step === 1 && custom"
+            type="submit"
+            :disabled="!topicTitle"
+          >
+            Выбрать позицию
+          </AppButton>
+          <AppButton
+            v-else-if="step === 2 && customPosition"
+            type="submit"
+            :disabled="!position.trim()"
+          >
+            Выбрать оппонента
+          </AppButton>
+          <AppButton v-else-if="step === 4" type="submit" :busy="busy">
+            {{ busy ? "Готовим дебаты…" : "Начать дебаты" }}
+          </AppButton>
         </footer>
       </form>
-      <AppButton v-if="error && !personas.length" variant="quiet" @click="load"
-        >Обновить каталог</AppButton
-      >
     </GlassPanel>
   </main>
 </template>

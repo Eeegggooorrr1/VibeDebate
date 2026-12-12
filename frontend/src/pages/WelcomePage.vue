@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { onMounted, onUnmounted, ref } from "vue";
 import { ArrowUpRight } from "@lucide/vue";
 import AppButton from "../components/ui/AppButton.vue";
 import GuestDebate from "../features/guest/GuestDebate.vue";
@@ -10,6 +10,15 @@ const session = useSession();
 const busy = ref(false);
 const error = ref("");
 const authInChat = ref(false);
+
+function resumeAfterNavigation(event: PageTransitionEvent) {
+  if (!event.persisted) return;
+  busy.value = false;
+  authInChat.value = false;
+}
+
+onMounted(() => window.addEventListener("pageshow", resumeAfterNavigation));
+onUnmounted(() => window.removeEventListener("pageshow", resumeAfterNavigation));
 
 async function authenticate(kind: "login" | "register", inChat = false) {
   if (busy.value) return;
@@ -28,9 +37,6 @@ async function authenticate(kind: "login" | "register", inChat = false) {
   <main class="guest-landing">
     <div class="guest-intro">
       <h1>Поспорьте<br />о чём угодно.</h1>
-      <p class="guest-intro-copy">
-        Выберите сторону и начните с одного аргумента.
-      </p>
       <div class="guest-auth">
         <AppButton
           variant="secondary"

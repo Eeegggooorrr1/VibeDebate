@@ -74,6 +74,7 @@ test("advanced debate creation, streaming and responsive workspace", async ({
     }),
   );
   let rejectTurn = true;
+  let limited = false;
   await page.route("**/api/v1/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/me"))
@@ -90,6 +91,17 @@ test("advanced debate creation, streaming and responsive workspace", async ({
       });
     if (path.endsWith("/categories"))
       return route.fulfill({ json: [{ id: "cat", name: "Образование" }] });
+    if (path.endsWith("/usage"))
+      return route.fulfill({
+        json: {
+          plan: "free",
+          expires_at: null,
+          weekly_percent: limited ? 100 : 12,
+          limit_reached: limited,
+          resets_at: "2026-12-07T00:00:00Z",
+          days: [],
+        },
+      });
     if (path.endsWith("/opponents"))
       return route.fulfill({
         json: [
@@ -122,11 +134,16 @@ test("advanced debate creation, streaming and responsive workspace", async ({
     }
     if (path.endsWith("/messages") && route.request().method() === "POST") {
       expect(route.request().headers()["idempotency-key"]).toBeTruthy();
+      expect(route.request().postDataJSON()).toMatchObject({
+        model: "deepseek-v4-pro",
+        web_search: true,
+      });
       if (rejectTurn) {
         rejectTurn = false;
+        limited = true;
         return route.fulfill({
-          status: 422,
-          json: { error: { code: "invalid_argument" } },
+          status: 429,
+          json: { error: { code: "usage_limit_reached" } },
         });
       }
       const user = {
@@ -147,6 +164,15 @@ test("advanced debate creation, streaming and responsive workspace", async ({
         ...response,
         content: "Какие критерии обратной связи позволят сравнить результаты?",
         generation_status: "completed",
+        sources: [
+          {
+            title: "Доклад",
+            url: "https://example.com/report",
+            start_index: 0,
+            end_index: 14,
+          },
+          { title: "Дополнительные данные", url: "https://example.com/data" },
+        ],
       };
       history.push(user, finished);
       return route.fulfill({
@@ -210,7 +236,31 @@ test("advanced debate creation, streaming and responsive workspace", async ({
     page.getByRole("heading", { name: "Выберите режим" }),
   ).toBeVisible();
   await page.getByRole("link", { name: /Продвинутый/ }).click();
-  await page.getByRole("button", { name: "Продолжить", exact: true }).click();
+  await page.getByRole("button", { name: "Своя тема", exact: true }).click();
+  const manualTopic = page.getByRole("textbox", { name: "Тема", exact: true });
+  const manualPosition = page.getByRole("textbox", {
+    name: "Ваша позиция",
+    exact: true,
+  });
+  await expect(
+    page.getByRole("button", { name: "Выбрать позицию" }),
+  ).toBeDisabled();
+  await manualTopic.fill("Стоит ли продлить школьные перемены?");
+  await page.getByRole("button", { name: "Выбрать позицию" }).click();
+  await manualPosition.fill(
+    "Длинные перемены позволяют восстановить внимание.",
+  );
+  await page.getByRole("button", { name: "Выбрать оппонента" }).click();
+  await page.getByRole("button", { name: "Назад", exact: true }).click();
+  await expect(manualPosition).toHaveValue(
+    "Длинные перемены позволяют восстановить внимание.",
+  );
+  await page.getByRole("button", { name: "Назад", exact: true }).click();
+  await expect(manualTopic).toHaveValue("Стоит ли продлить школьные перемены?");
+  await page.getByRole("button", { name: "Назад", exact: true }).click();
+  await page.getByRole("button", { name: "Образование", exact: true }).click();
+  const searchTopics = page.getByRole("searchbox", { name: "Найти тему" });
+  await searchTopics.fill("ШКОЛЬНЫЕ");
   await expect(
     page.getByRole("textbox", { name: "Ваша позиция", exact: true }),
   ).toHaveCount(0);
@@ -231,12 +281,17 @@ test("advanced debate creation, streaming and responsive workspace", async ({
       name: new RegExp(debate.topic_title.replace("?", "\\?")),
     })
     .click();
-  await page.getByRole("button", { name: "Продолжить", exact: true }).click();
+  await page.getByRole("button", { name: "Назад", exact: true }).click();
+  await expect(searchTopics).toHaveValue("ШКОЛЬНЫЕ");
+  await page
+    .getByRole("button", {
+      name: new RegExp(debate.topic_title.replace("?", "\\?")),
+    })
+    .click();
   await page
     .getByRole("button", { name: debate.user_position, exact: true })
     .click();
-  for (let i = 0; i < 3; i++)
-    await page.getByRole("button", { name: "Продолжить", exact: true }).click();
+  await page.getByRole("button", { name: /Сократ/ }).click();
   await page
     .getByRole("button", { name: "Начать дебаты", exact: true })
     .click();
@@ -244,8 +299,42 @@ test("advanced debate creation, streaming and responsive workspace", async ({
     .getByRole("link", { name: debate.chats[0]!.title, exact: true })
     .click();
   await expect(page.locator(".message-rich strong")).toHaveText("Оценки");
+  await page
+    .getByRole("navigation", { name: "Основная навигация" })
+    .getByRole("link", { name: "Дебаты", exact: true })
+    .click();
+  await page.getByRole("link", { name: /Продолжить тренировку/ }).click();
+  await expect(page).toHaveURL(/\/debates\/d1\/chats\/c1$/);
   await expect(page.locator("#message-m1")).toHaveCSS("animation-name", "none");
   await page.getByRole("button", { name: /^Ваш аргумент/ }).click();
+  await page.getByRole("button", { name: "Модель ответа: Flash" }).click();
+  await expect(
+    page.getByRole("group", { name: "Модель ответа" }),
+  ).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 1000 });
+  await expect(
+    page.getByRole("button", { name: "DeepSeek Pro" }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+  await page.screenshot({
+    path: ".impeccable/review/chat-options-mobile.png",
+    animations: "disabled",
+  });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.getByRole("button", { name: "DeepSeek Pro" }).click();
+  await expect(
+    page.getByRole("button", { name: "Модель ответа: Pro" }),
+  ).toBeFocused();
+  await page.getByRole("button", { name: "Поиск в интернете" }).click();
+  await expect(
+    page.getByRole("button", { name: "Поиск в интернете" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await page.screenshot({
+    path: ".impeccable/review/chat-options-desktop.png",
+    animations: "disabled",
+  });
   await page
     .getByLabel("Ваш аргумент", { exact: true })
     .fill(
@@ -253,6 +342,10 @@ test("advanced debate creation, streaming and responsive workspace", async ({
     );
   await page.getByRole("button", { name: "Отправить", exact: true }).click();
   await expect(page.getByRole("alert")).toBeVisible();
+  await page
+    .getByRole("complementary", { name: "Предложение Pro" })
+    .getByRole("button", { name: "Скрыть предложение" })
+    .click();
   await page
     .getByLabel("Ваш аргумент")
     .fill(
@@ -264,6 +357,12 @@ test("advanced debate creation, streaming and responsive workspace", async ({
       "Какие критерии обратной связи позволят сравнить результаты?",
     ),
   ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Какие критерии" }),
+  ).toHaveAttribute("href", "https://example.com/report");
+  await expect(
+    page.getByRole("link", { name: "Дополнительные данные" }),
+  ).toHaveAttribute("href", "https://example.com/data");
   await expect(
     page.getByRole("button", { name: /^Ваш аргумент/ }),
   ).toHaveAttribute("aria-expanded", "false");

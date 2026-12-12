@@ -92,6 +92,8 @@ class GameService:
         if request.custom_topic is not None:
             with self.usage.scope(owner, "game_moderation"):
                 await self.checks.check({"topic": title})
+            with self.usage.scope(owner, "game_topic_check"):
+                await self.intelligence.check_topic(title)
         return await self._generate_and_save_game(
             owner,
             request.request_id,

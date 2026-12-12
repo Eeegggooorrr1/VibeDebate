@@ -80,13 +80,13 @@ async function toggleEdit() {
         :disabled="disabled || (editing && !valid)"
         @click="toggleEdit"
       >
-        {{ editing ? "Готово" : "Редактировать" }}
+        {{ editing ? "Готово" : "Изменить" }}
       </button>
       <AppButton
         :busy="busy"
         :disabled="disabled || !valid"
         @click="$emit('start')"
-        >Начать дебаты</AppButton
+        >Начать</AppButton
       >
     </footer>
   </article>

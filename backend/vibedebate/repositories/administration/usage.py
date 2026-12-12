@@ -31,6 +31,10 @@ def sum_or_zero(column):
     return func.coalesce(func.sum(column), 0)
 
 
+def total_usd():
+    return func.coalesce(func.sum(Event.estimated_cost).filter(Event.currency == "USD"), 0)
+
+
 def utc_day(column):
     return cast(func.timezone("UTC", column), Date)
 
@@ -47,6 +51,7 @@ def usage_columns():
         sum_or_zero(Event.cached_input_tokens).label("cached_input_tokens"),
         sum_or_zero(Event.reasoning_tokens).label("reasoning_tokens"),
         func.count().filter(Event.usage_reported.is_(True)).label("usage_reported"),
+        total_usd().label("cost_usd"),
         func.percentile_cont(0.95)
         .within_group(Event.latency_ms)
         .label("p95_latency_ms"),
@@ -96,6 +101,7 @@ class AdminUsageRepository:
             "failed": columns[2],
             "latency": columns[-1],
             "tokens": sum_or_zero(Event.input_tokens + Event.output_tokens),
+            "cost": total_usd(),
         }
         groups = (
             await self.session.execute(

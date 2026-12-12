@@ -6,6 +6,7 @@ import AdminPagination from "../components/admin/AdminPagination.vue";
 import AdminUserDialog from "../components/admin/AdminUserDialog.vue";
 import { useAdmin } from "../features/admin/useAdmin";
 import {
+  dollars,
   labelKey,
   labelTime,
   latency,
@@ -178,6 +179,7 @@ const preset = computed(() =>
         >
         <label class="admin-field"
           >Сортировка<select v-model="userFilter.sort">
+            <option value="cost">По расходу</option>
             <option value="tokens">По токенам</option>
             <option value="suspicion">По подозрительной активности</option>
             <option value="requests">По вызовам ИИ</option>
@@ -221,7 +223,7 @@ const preset = computed(() =>
               <th scope="col">Статус</th>
               <th scope="col">Вызовы ИИ</th>
               <th scope="col">Чаты</th>
-              <th scope="col">Токены</th>
+              <th scope="col">Расход</th>
               <th scope="col">Сигналы</th>
             </tr>
           </thead>
@@ -245,7 +247,12 @@ const preset = computed(() =>
               </td>
               <td data-label="Вызовы ИИ">{{ number(account.requests) }}</td>
               <td data-label="Чаты">{{ number(account.chats) }}</td>
-              <td data-label="Токены">{{ number(account.tokens) }}</td>
+              <td
+                data-label="Расход"
+                :title="`${number(account.tokens)} токенов`"
+              >
+                {{ dollars(account.cost_usd) }}
+              </td>
               <td data-label="Сигналы">
                 <div v-if="account.signals.length" class="admin-signals">
                   <span v-for="signal in account.signals" :key="signal">{{
@@ -330,6 +337,7 @@ const preset = computed(() =>
               <th scope="col">Операция</th>
               <th scope="col">Статус</th>
               <th scope="col">Токены</th>
+              <th scope="col">Расход</th>
               <th scope="col">Задержка</th>
               <th scope="col">Пользователь</th>
             </tr>
@@ -350,6 +358,13 @@ const preset = computed(() =>
               </td>
               <td data-label="Токены">
                 {{ number(entry.input_tokens + entry.output_tokens) }}
+              </td>
+              <td data-label="Расход">
+                {{
+                  entry.estimated_cost == null
+                    ? "—"
+                    : dollars(entry.estimated_cost)
+                }}
               </td>
               <td data-label="Задержка">{{ latency(entry.latency_ms) }}</td>
               <td data-label="Пользователь">

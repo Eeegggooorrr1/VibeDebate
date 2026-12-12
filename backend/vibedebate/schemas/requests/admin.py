@@ -42,14 +42,14 @@ class UsageFilter(DateRange):
 
 class UsageQuery(UsageFilter):
     group_by: Literal["operation", "model", "provider", "status"] = "operation"
-    sort: Literal["tokens", "requests", "failed", "latency"] = "tokens"
+    sort: Literal["cost", "tokens", "requests", "failed", "latency"] = "cost"
 
 
 class UserListQuery(DateRange):
     user_id: UUID | None = None
     status: Literal["active", "banned", "deleted"] | None = None
     suspicious: bool = False
-    sort: Literal["tokens", "suspicion", "requests", "chats", "newest"] = "tokens"
+    sort: Literal["cost", "tokens", "suspicion", "requests", "chats", "newest"] = "cost"
     limit: int = Field(default=25, ge=1, le=100)
     offset: int = Field(default=0, ge=0)
 

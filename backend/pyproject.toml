@@ -21,7 +21,8 @@ dependencies = [
     "jinja2 (>=3.1.6,<4)",
     "redis (>=5.2,<7)",
     "limits (>=5.8,<6)",
-    "altcha (>=2.5,<3)"
+    "altcha (>=2.5,<3)",
+    "email-validator (>=2.2,<3)"
 ]
 
 [project.optional-dependencies]
@@ -32,7 +33,7 @@ test = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["tests/current"]
+testpaths = ["tests"]
 asyncio_mode = "auto"
 filterwarnings = [
     "ignore::DeprecationWarning",

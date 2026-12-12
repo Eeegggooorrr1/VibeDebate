@@ -1,3 +1,4 @@
+from decimal import Decimal
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -19,7 +20,7 @@ class UsageEvent(UsageScope):
     cached_input_tokens: int
     reasoning_tokens: int
     usage_reported: bool
-    estimated_cost: None = None
+    estimated_cost: Decimal | None = None
     currency: str
     is_estimated: bool
     latency_ms: int

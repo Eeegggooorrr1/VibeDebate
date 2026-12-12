@@ -14,6 +14,11 @@ export function makeRouter() {
       { path: "/", name: "welcome", component: WelcomePage },
       { path: "/auth/callback", redirect: "/debates" },
       {
+        path: "/payments/return",
+        name: "payment-return",
+        component: () => import("../pages/PaymentReturnPage.vue"),
+      },
+      {
         path: "/games",
         name: "game-lobby",
         component: () => import("../pages/GameLobbyPage.vue"),
@@ -72,6 +77,7 @@ export function makeRouter() {
     ],
   });
   router.beforeEach(async (to) => {
+    if (to.name === "payment-return") return true;
     const { authenticated } = useSession();
     if (!authenticated.value)
       return to.meta.authenticated ? { name: "welcome" } : true;

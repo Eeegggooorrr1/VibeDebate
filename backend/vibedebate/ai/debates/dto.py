@@ -45,6 +45,18 @@ class DebatePlan(BaseModel):
     chats: list[ChatSeed] = Field(min_length=1, max_length=10)
 
 
+DebateSetupIssue = Literal["topic", "user_position", "opponent_position", "no_disagreement"]
+
+
+class DebateSetupRefusal(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    refusal: DebateSetupIssue
+
+
+class DebatePlanResult(RootModel[DebatePlan | DebateSetupRefusal]):
+    pass
+
+
 class AutomaticDebateDraft(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     topic_number: int = Field(ge=1, strict=True)
